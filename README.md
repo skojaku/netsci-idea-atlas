@@ -10,6 +10,15 @@ Note that this is a proof-of-concept stage. The LLM is a 1.7B model based on LFM
 
 *Click the animation for the 74-second demo video.*
 
+## How it works, in plain terms
+
+**This is not retrieval (RAG).** When you talk to the map, no paper text is searched for and nothing is pasted into the prompt. The model answers from its own weights, which have been changed to stand for a place on the map.
+
+1. **A paper becomes a small patch for the LLM.** A helper network reads one paper, once, and writes a set of numbers (a LoRA: a small patch on the LLM's weights). With the patch applied, the LLM talks about that paper as if it had read it, but the paper's text is never given to it. This is [Doc2LoRA](https://skojaku.github.io/doc2lora-embedding/).
+2. **The patch is the paper's address.** One paper gives one set of numbers, and one dot. Papers on similar topics get similar numbers, so they sit near each other. The map is a 2-D drawing of these numbers.
+3. **Numbers can be mixed.** Click an empty spot: the app takes the 8 papers around it and blends their patches, closer papers counting more. The blend is a patch for an idea that sits *between* those papers. No paper may exist there, so there is nothing to look up.
+4. **Then you talk to the patched LLM.** It runs in your browser (WebGPU). It answers from the patch alone, so it can describe the kind of work around a spot but can also make up titles, names and numbers. Check anything specific against the papers.
+
 ## Requirements
 
 1. Browser supporting WebGPU (e.g., Chrome, Brave, and Chromium-based browsers). Safari is not supported. 
