@@ -8,7 +8,7 @@ Everything runs in your browser (using WebGPU for the language model). There is 
 
 [![Demo: how to use the map](media/demo-preview.gif)](media/demo.mp4)
 
-*75-second demo ([demo.mp4](media/demo.mp4)): zoom, color, search a topic and an author, play the years, pick a paper, draw a box. (The decode scenes are stills from a WebGPU laptop; the recording machine had no WebGPU decode.)*
+*74-second demo ([demo.mp4](media/demo.mp4)): click an empty spot and the model, running on your own GPU, writes what belongs there; then colour, zoom, search and the year slider. All scenes are real recordings (the first seconds of each decode are slowed 2x). `media/recorder/` has the recording scripts.*
 
 | | |
 |---|---|
