@@ -27,7 +27,7 @@ Note that this is a proof-of-concept stage. The LLM is a 1.7B model based on LFM
 ## How to use the map. 
 
 1. Open the link: [https://skojaku-idea-atlas.static.hf.space/helios.html](https://skojaku-idea-atlas.static.hf.space/helios.html>)
-2. When this is the first time running, the app will download the map data, along with the LLM, about 10 GB-ish. This will be cached, so it's a one-time cost. 
+2. On first visit you see an **Open an atlas** screen: click the card *Network science (people)*. The app then downloads the map data, along with the LLM, about 10 GB (9.8 GB). The line under the app name, top left, reads *Downloading the model…* while it works and *Ready · model ready on your GPU* when you can decode. This will be cached, so it's a one-time cost. 
 3. Check how to use it: Demo ([Demo.mp4](media/demo.mp4))
 
 
