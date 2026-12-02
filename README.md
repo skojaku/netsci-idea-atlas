@@ -3,7 +3,7 @@
 <img width="1708" height="911" alt="Screenshot 2026-12-01 at 10 59 37 PM" src="https://github.com/user-attachments/assets/1a110034-826d-4aa7-86cc-1e131ad90f5a" />
 
 
-This is an interactive  **conversational map** of more than 668k papers from people working in Network Science. Each dot in this map is an LLM with a paper baked into its parameters. You can build an LLM from any point on this map, even if there is no paper there, and talk with it to understand what the idea is about (hence conversational). The LLM  runs in your browser on the fly, so that the data stays local. 
+This is an interactive  **conversational map** of more than 668k papers from people working in Network Science. Each dot in this map is an LLM with a paper baked into its parameters. You can build an LLM from any point on this map, even if there is no paper at that point, and talk with the LLM populated from the selected point to understand what the idea is about (hence conversational) at the particular point. The LLM runs in your browser on the fly, so that the data stays local. 
 
 Note that this is a proof-of-concept stage. The LLM is a 1.7B model based on LFM3 1.7B. This particular model is very capable, but take its output with a grain of salt. We are working on making it more reliable. 
 
