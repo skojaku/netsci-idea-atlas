@@ -6,6 +6,10 @@ Note that this is a proof-of-concept stage. The LLM is a 1.7B model based on LFM
 
 **Open the map: <https://skojaku-idea-atlas.static.hf.space/helios.html>**
 
+[![Click an empty spot and the model writes what belongs there (click for the 74-second demo)](media/demo-preview.gif)](media/demo.mp4)
+
+*Click the animation for the 74-second demo video.*
+
 ## Requirements
 
 1. Browser supporting WebGPU (e.g., Chrome, Brave, and Chromium-based browsers). Safari is not supported. 
