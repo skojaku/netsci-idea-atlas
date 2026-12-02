@@ -1,0 +1,38 @@
+import sys, time, json
+from playwright.sync_api import sync_playwright
+src=open('rec.py').read(); a=src.index("FL=["); b=src.index("FIND =")
+exec(src[a:b]); OUT=sys.argv[1]
+with sync_playwright() as p:
+    c=p.chromium.launch_persistent_context("/home/skojaku/.cache/atlas-chrome-profile-rec",channel="chrome",headless=True,args=FL,viewport={"width":1280,"height":720},record_video_dir=OUT,record_video_size={"width":1280,"height":720})
+    pg=c.new_page(); T0=time.time()
+    pg.goto(URL); pg.wait_for_selector(".pk-item"); pg.evaluate("()=>document.querySelector('.pk-item').click()")
+    pg.wait_for_function("()=>window.atlasDebug",timeout=300000)
+    pg.evaluate("()=>document.querySelector('#guide .veil-foot button')?.click()")
+    pg.wait_for_timeout(3000); pg.evaluate(OVL); pg.wait_for_timeout(1000)
+    print("START",round(time.time()-T0,1),flush=True)
+    def cap(t): pg.evaluate("t=>{const c=document.getElementById('cap');if(!t){c.classList.remove('on');return}c.textContent=t;c.classList.add('on')}",t)
+    def click_el(sel):
+        bb=pg.locator(sel).bounding_box(); pg.mouse.move(bb['x']+bb['width']/2,bb['y']+bb['height']/2,steps=30); pg.wait_for_timeout(250); pg.mouse.click(bb['x']+bb['width']/2,bb['y']+bb['height']/2)
+    cap("Compare two sets: here, old papers (A) against new papers (B).")
+    pg.mouse.move(640,360); pg.wait_for_timeout(1500)
+    click_el("#manual-open"); pg.wait_for_timeout(1000)
+    click_el('#manual .set[data-s="A"] .q'); pg.keyboard.type("before 2000",delay=110); pg.wait_for_timeout(400)
+    click_el('#manual .set[data-s="B"] .q'); pg.keyboard.type("after 2015",delay=110); pg.wait_for_timeout(800)
+    print("KINDS",pg.evaluate("()=>[...document.querySelectorAll('#manual .kind')].map(s=>s.value)"),flush=True)
+    pg.screenshot(path=OUT+"/panel.png")
+    print("T_GO",round(time.time()-T0,1),flush=True)
+    click_el("#cmp-go")
+    pg.wait_for_function("()=>!document.getElementById('manual')||document.getElementById('manual').hidden",timeout=120000)
+    pg.wait_for_timeout(3000)
+    cap("Blue: where old papers concentrate. Yellow: where new papers concentrate.")
+    pg.mouse.move(700,300,steps=20); pg.wait_for_timeout(7000)
+    pg.screenshot(path=OUT+"/cmp.png")
+    print("MSG",pg.evaluate("()=>document.getElementById('cmp-msg').innerText"),flush=True)
+    print("PAGE",pg.evaluate("()=>document.body.innerText").replace("\n"," | ")[:900],flush=True)
+    print("T_CLEAR",round(time.time()-T0,1),flush=True)
+    cap("")
+    pg.wait_for_timeout(500)
+    # clear: reopen panel, click Clear
+    click_el("#manual-open"); pg.wait_for_timeout(800); click_el("#cmp-off"); pg.wait_for_timeout(1500)
+    print("T_END",round(time.time()-T0,1),flush=True)
+    p_=pg.video.path(); c.close(); print("VIDEO",p_)
