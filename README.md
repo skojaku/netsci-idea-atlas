@@ -1,14 +1,24 @@
-# Idea Atlas: the people of network science
+# Idea Atlas: Network Science
 
-An interactive map of **668,426 papers** written by the people who build and use network science. Each dot is a paper; papers on similar topics sit close together. You can search, compare two sets of papers, trace an author's career over time, or click *any* spot on the map—even an empty gap between clusters—and have a small language model describe what belongs there.
+This is an interactive  **conversational map** of more than 668k papers from people working in Network Science. Each dot in this map is an LLM with a paper baked into its parameters. You can build an LLM from any point on this map, even if there is no paper there, and talk with it to understand what the idea is about (hence conversational). The LLM  runs in your browser on the fly, so that the data stays local. 
 
-Everything runs in your browser (using WebGPU for the language model). There is no backend server.
+Note that this is a proof-of-concept stage. The LLM is a 1.7B model based on LFM3 1.7B. This particular model is very capable, but take its output with a grain of salt. We are working on making it more reliable. 
 
 **Open the map: <https://skojaku-idea-atlas.static.hf.space/helios.html>**
 
-[![Demo: how to use the map](media/demo-preview.gif)](media/demo.mp4)
+## Requirements
 
-*74-second demo ([demo.mp4](media/demo.mp4)): click an empty spot and the model, running on your own GPU, writes what belongs there; then colour, zoom, search and the year slider. All scenes are real recordings (the first seconds of each decode are slowed 2x). `media/recorder/` has the recording scripts.*
+1. Browser supporting WebGPU (e.g., Chrome, Brave, and Chromium-based browsers). Safari is not supported. 
+2. GPU or NPU (tested on M5 and M2). 
+
+## How to use the map. 
+
+1. Open the link: [https://skojaku-idea-atlas.static.hf.space/helios.html](https://skojaku-idea-atlas.static.hf.space/helios.html>)
+2. When this is the first time running, the app will download the map data, along with the LLM, about 10 GB-ish. This will be cached, so it's a one-time cost. 
+3. Check how to use it: Demo ([Demo.mp4](media/demo.mp4))
+
+
+## Data and Model 
 
 | | |
 |---|---|
@@ -17,26 +27,25 @@ Everything runs in your browser (using WebGPU for the language model). There is 
 | Method paper | <https://arxiv.org/abs/2609.38374> |
 | Project page | <https://skojaku.github.io/doc2lora-embedding/> |
 
-> **Heads up:** This is a proof of concept powered by a tiny 1.7B model (LFM3-1.7B). When it describes a point on the map, it captures the *kind* of research in that neighborhood—it can still invent specific titles, names, or numbers. Check facts against the actual papers.
 
-## From an idea to a map
+## Why did we make this?
 
-Most literature maps give every paper a silent vector coordinate: if you click an empty space between two clusters, the map has nothing to say.
+It's born out of my curiosity. How do people select topics over time, and how does one idea relate to another? Knowing this would be fun and useful for making career decisions. 
 
-Idea Atlas grew out of [Doc2LoRA](https://skojaku.github.io/doc2lora-embedding/): a hypernetwork reads a paper and outputs a small LoRA adapter for a language model. We realized that the hypernetwork's pre-head weights behave like a semantic embedding you can do arithmetic on—similar papers produce similar weights, averaging them blends their ideas, and loading them back into the language model lets you *read* any point on the map (even an empty spot, by mixing its neighbors) without feeding the original text into the prompt.
+Mapping science has a long history, and many maps of the scientific landscape already exist. These maps help us understand the current state of research. I want to use them for something more: generating new ideas. To do that, I want to converse with the map, such as asking questions and exploring the gaps and boundaries between fields to discover what ideas might come next.  
 
-Read more: **[How the idea came together →](docs/idea.md)**
+That's why we created [Doc2LoRA Embedding](https://skojaku.github.io/doc2lora-embedding/). Roughly speaking, the tool bakes a document into an LLM's weights so that an LLM without the doc can speak about the document as if the document were given. We take the LLM's weights and flatten them into a vector.  This conversation---from an LLM to a vector---is bijective so that we can build an LLM from any vector in this space. For example, 
 
-## How it works
+- Take a cluster of papers. Compute its center and populate an LLM. We can ask what the cluster of papers is about, such as keywords, research questions, problem domains, etc. 
+ - Take two papers A and B. We can take a midpoint, populate an LLM, and have it discuss an idea that mixes two ideas from papers A and B. 
 
-1. **Training the models ([`docs/training.md`](docs/training.md))**
-   We pair **LFM3-1.7B** (int8 in the browser) with two lightweight LoRA components: the **Doc2LoRA hypernetwork** (compressed with a folded 128-dim PCA head so it runs client-side) and **`tool_lora`**, a rank-16 adapter trained on browser-collected steps so the same small model can reliably turn chat messages into map commands.
+## Dataset
 
-2. **Constructing the database ([`docs/database.md`](docs/database.md))**
-   Because network science spans physics, CS, sociology, and biology, we defined the field by **8,346 active authors** rather than keywords—keeping all 668,426 of their abstract-bearing papers from OpenAlex. Each paper is embedded, laid out with UMAP, auto-labeled by the model, quantized to 4-bit codes (13.8 KB/paper), and packed into a single 5.1 GB zip (`atlas-netsci.zip`, [format spec](docs/package-format.md)) streamed by byte range.
+We selected the publications as follows. Note that paper selection is very subjective, given my limited knowledge and the interdisciplinary nature of Network Science. Take this as a biased perspective of Network Science research. 
 
-3. **Hooking up the LLM as a guide ([`docs/llm-guide.md`](docs/llm-guide.md))**
-   ONNX Runtime Web (WebGPU) runs LFM3-1.7B directly on your GPU. Clicking a paper, dragging a box, or clicking empty space mixes the local weights and decodes them into text; typing in the chat bar routes your request through deterministic "rails" + `tool_lora` (92.2% on a 283-message blind test) to control the map and answer questions.
+Because network science spans physics, CS, sociology, and biology, we defined the field by 8,346 active authors and kept all 668,426 of their abstract-bearing papers from OpenAlex. Each paper is embedded, laid out with UMAP, auto-labeled by the model, quantized to 4-bit codes (13.8 KB/paper), and packed into a single 5.1 GB zip (`atlas-netsci.zip`, [format spec](docs/package-format.md)) streamed by byte range.
+See Constructing the database ([`docs/database.md`](docs/database.md)) for details. 
+
 
 ## Repository layout
 
@@ -53,17 +62,14 @@ media/      Demo video, preview GIF, and poster
 
 ## Run it yourself
 
-Using the map requires only a browser (WebGPU for decoding/chat; search and browsing work anywhere).
-
-- **Serve the web app locally:** Put `web/` behind any static file server and point `web/config.js` at your copy of the data repository (or see [`docs/local-server.md`](docs/local-server.md) for the earlier Python GPU server).
-- **Rebuild the atlas:** Requires an OpenAlex snapshot, a multi-GPU machine, and the Doc2LoRA checkpoint (update machine paths in `scripts/env.sh` first):
+Using the map requires only a browser (WebGPU for decoding/chat; search and browsing work anywhere).-  Rebuilding by yourself requires an OpenAlex snapshot, a multi-GPU machine, and the Doc2LoRA checkpoint (update machine paths in `scripts/env.sh` first):
 
 ```bash
 # 1. corpus      (corpus/scripts/00..05, see corpus/NOTE.md)
 # 2. abstracts   python pipeline/prepare_netsci.py ... && python pipeline/subset.py ...
 # 3. embeddings  scripts/embed_all_gpus.sh data/netsci_clean 4
 # 4. layout      python pipeline/layout.py --data data/netsci_clean
-# 5. package     python pipeline/package.py ...
+# 5. package python pipeline/package.py ...
 #    deploy      python pipeline/deploy_space.py --data skojaku/idea-atlas-data --space skojaku/idea-atlas
 ```
 
