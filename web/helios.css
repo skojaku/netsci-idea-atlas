@@ -403,15 +403,6 @@ body .helios-quick-controls[data-theme="light"] { --helios-quick-accent: var(--t
 
 
 
-/* rotating usage tips, top left under the job line */
-#tips { position: absolute; left: 0; top: calc(var(--head-h) + 34px); z-index: 29; width: clamp(320px, 27vw, 410px); padding: 0 16px; pointer-events: none; }
-#tips #tip { pointer-events: auto; display: inline-block; max-width: 100%; border: 1px solid var(--faint); background: rgba(255,255,255,.85);
-  border-radius: 14px; padding: 4px 12px; font: inherit; font-size: 12px; line-height: 1.35; color: var(--ui); text-align: left; cursor: pointer;
-  opacity: 0; transition: opacity .5s; }
-#tips #tip.on { opacity: 1; }
-#tips #tip:hover { border-color: var(--tan); color: var(--ui-dark); }
-#tips #tip b { font-weight: 700; color: var(--ui-dark); }
-
 #gh-link { display: inline-flex; align-items: center; padding: 4px 0 0; color: var(--ui); }
 #gh-link:hover { color: var(--ui-dark); }
 .help-links { align-items: center; }
