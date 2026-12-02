@@ -2000,3 +2000,4 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
     show("off");
     if (qs.get("pair")) pair(qs.get("pair"));
 }
+
