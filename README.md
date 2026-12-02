@@ -107,13 +107,13 @@ All of this runs on your GPU through ONNX Runtime Web (WebGPU).
 
 The hypernetwork was trained with the Doc2LoRA recipe (stage 3, DPO checkpoint 250) from the project described in the paper. How the
 ONNX files were made is in `exps/2026-11-25-browser-onnx/NOTE.md` (`add_lora.py` does the graph surgery; the LoRA effect of the ONNX
-decoder matches the PyTorch model, cosine 0.9993). The full PyTorch training checkpoint is not released yet.
+decoder matches the PyTorch model, cosine 0.9993). The full PyTorch training checkpoint is not released; only the ONNX files above are public.
 
 The planner was tested on messages written by independent writers who had not seen the planner's rules: 92.2% correct on a blind test
 set of 283 messages (`exps/2026-11-27-tool-lora/PLAN_v2.md`).
 
 These model files are derivative works of LFM3-1.7B and are distributed under the LFM Open License v1.0 (see
-`LICENSE-LFM` in the data repository).
+`LICENSE-LFM`).
 
 ## Repository layout
 
@@ -152,7 +152,7 @@ repository.
   inverted indexes; their copyright stays with the authors and publishers.
 - Model files: LFM Open License v1.0 (see above).
 - Helios Web (map renderer): MIT.
-- Code in this repository: licence not chosen yet (to be added before the repository is made public).
+- Code in this repository: LFM Open License v1.0, the same licence as the model files (`LICENSE-LFM`). The vendored Helios Web code under `web/vendor/` keeps its own MIT licence.
 
 ## Limits
 
