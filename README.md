@@ -7,7 +7,11 @@ language model write about it. The language model runs in your browser. There is
 
 **Open the map: <https://skojaku-idea-atlas.static.hf.space/helios.html>**
 
-<!-- VIDEO -->
+[![Demo: how to use the map](media/demo-preview.gif)](media/demo.mp4)
+
+*75-second demo ([demo.mp4](media/demo.mp4)): zoom, colour, search a topic and an author, play the years, pick a paper, draw a box.
+The decode scenes are still images from a WebGPU laptop; the recording machine has no WebGPU decode.*
+
 
 | | |
 |---|---|
