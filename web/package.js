@@ -711,6 +711,13 @@
 
   async function openPackage() {
     let choice = qs.get("pkg"), err = "";
+    if (!choice) {   // a single atlas on offer (this one): open it straight away, no picker
+      try {
+        const conf = (window.ATLAS_CONFIG || {}).packages;
+        const cat = conf || await realFetch("catalog.json").then((r) => (r.ok ? r.json() : []));
+        if (cat.length === 1) choice = new URL(cat[0].url, location.href).href;
+      } catch (e) { /* fall back to the picker */ }
+    }
     for (;;) {
       if (!choice) choice = await picker(err);
       try {
