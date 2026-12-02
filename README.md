@@ -14,18 +14,17 @@ Note that this is a proof-of-concept stage. The LLM is a 1.7B model based on LFM
 https://github.com/user-attachments/assets/a9087a61-781f-47c4-ba86-d726915ae25f
 
 
-*Click the animation for the 74-second demo video.*
 
-## How it works, in plain terms
+## Why did we make this?
 
+It's born out of my curiosity. How do people select topics over time, and how does one idea relate to another? Knowing this would be fun and useful for making career decisions. 
 
+Mapping science has a long history, and many maps of the scientific landscape already exist. These maps help us understand the current state of research. I want to use them for something more: generating new ideas. To do that, I want to converse with the map, such as asking questions and exploring the gaps and boundaries between fields to discover what ideas might come next.  
 
-**This is not retrieval (RAG).** When you talk to the map, no paper text is searched for and nothing is pasted into the prompt. The model answers from its own weights, which have been changed to stand for a place on the map.
+That's why we created [Doc2LoRA Embedding](https://skojaku.github.io/doc2lora-embedding/). Roughly speaking, the tool bakes a document into an LLM's weights so that an LLM without the doc can speak about the document as if the document were given. We take the LLM's weights and flatten them into a vector.  This conversation---from an LLM to a vector---is bijective so that we can build an LLM from any vector in this space. For example, 
 
-1. **A paper becomes a small patch for the LLM.** A helper network reads one paper, once, and writes a set of numbers (a LoRA: a small patch on the LLM's weights). With the patch applied, the LLM talks about that paper as if it had read it, but the paper's text is never given to it. This is [Doc2LoRA](https://skojaku.github.io/doc2lora-embedding/).
-2. **The patch is the paper's address.** One paper gives one set of numbers, and one dot. Papers on similar topics get similar numbers, so they sit near each other. The map is a 2-D drawing of these numbers.
-3. **Numbers can be mixed.** Click an empty spot: the app takes the 8 papers around it and blends their patches, closer papers counting more. The blend is a patch for an idea that sits *between* those papers. No paper may exist there, so there is nothing to look up.
-4. **Then you talk to the patched LLM.** It runs in your browser (WebGPU). It answers from the patch alone, so it can describe the kind of work around a spot but can also make up titles, names and numbers. Check anything specific against the papers.
+- Take a cluster of papers. Compute its center and populate an LLM. We can ask what the cluster of papers is about, such as keywords, research questions, problem domains, etc. 
+ - Take two papers A and B. We can take a midpoint, populate an LLM, and have it discuss an idea that mixes two ideas from papers A and B. 
 
 ## Requirements
 
@@ -49,16 +48,6 @@ https://github.com/user-attachments/assets/a9087a61-781f-47c4-ba86-d726915ae25f
 | Project page | <https://skojaku.github.io/doc2lora-embedding/> |
 
 
-## Why did we make this?
-
-It's born out of my curiosity. How do people select topics over time, and how does one idea relate to another? Knowing this would be fun and useful for making career decisions. 
-
-Mapping science has a long history, and many maps of the scientific landscape already exist. These maps help us understand the current state of research. I want to use them for something more: generating new ideas. To do that, I want to converse with the map, such as asking questions and exploring the gaps and boundaries between fields to discover what ideas might come next.  
-
-That's why we created [Doc2LoRA Embedding](https://skojaku.github.io/doc2lora-embedding/). Roughly speaking, the tool bakes a document into an LLM's weights so that an LLM without the doc can speak about the document as if the document were given. We take the LLM's weights and flatten them into a vector.  This conversation---from an LLM to a vector---is bijective so that we can build an LLM from any vector in this space. For example, 
-
-- Take a cluster of papers. Compute its center and populate an LLM. We can ask what the cluster of papers is about, such as keywords, research questions, problem domains, etc. 
- - Take two papers A and B. We can take a midpoint, populate an LLM, and have it discuss an idea that mixes two ideas from papers A and B. 
 
 ## Dataset
 
