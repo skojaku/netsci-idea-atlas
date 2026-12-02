@@ -90,3 +90,16 @@ Using the map requires only a browser (WebGPU for decoding/chat; search and brow
 
 - **Licenses:** Paper metadata is from OpenAlex (CC0; abstract copyright remains with authors/publishers). Model files and repository code are under the LFM Open License v1.0 ([`LICENSE-LFM`](LICENSE-LFM)). Vendored Helios Web code under `web/vendor/` is MIT.
 - **Limits:** Only papers with abstracts are mapped, and only the top half (334,213 papers by zoom level/citations) carry a compressed code for decoding. Sociological social-network analysis is under-covered (61% of *Social Networks* authors), and some OpenAlex homonym noise remains.
+
+## Acknowledgements
+
+This map stands on two pieces of other people's work. Thank you.
+
+<table>
+<tr>
+<td align="center" width="50%"><a href="https://www.liquid.ai/"><img src="media/credits/liquid-ai.png" height="90" alt="Liquid AI"></a><br><b>Liquid AI, LFM3-1.7B</b><br>The language model behind every dot and every answer. Small enough to run in a browser tab, and open under the LFM Open License.</td>
+<td align="center" width="50%"><a href="https://heliosweb.io/"><img src="media/credits/helios-logo.svg" height="90" alt="Helios Web"></a><br><b>Helios Web (Filipi Nascimento Silva)</b><br>The renderer that draws and filters the 668k-point map smoothly in the browser (MIT).</td>
+</tr>
+</table>
+
+Paper data come from [OpenAlex](https://openalex.org/). LFM and Liquid AI are trademarks of Liquid AI, Inc.; the logos are shown here only to credit them.
