@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Idea Atlas: WebGPU benchmark (LFM3 + Doc2LoRA)</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --mut: #6e6e73; --bg: #fff; --card: #f5f5f7; --acc: #0a66c2; --bad: #c62828; --ok: #2e7d32; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f2f2f2; --mut: #a1a1a6; --bg: #151516; --card: #222224; --acc: #5aa0ea; --bad: #ef7070; --ok: #6fcf75; } }
+  body { font: 15px/1.5 system-ui, -apple-system, sans-serif; color: var(--fg); background: var(--bg); max-width: 980px; margin: 24px auto; padding: 0 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 22px 0 8px; }
+  p.lead { color: var(--mut); margin: 0 0 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--card); padding: 12px; border-radius: 10px; }
+  label { color: var(--mut); font-size: 13px; } select, input { font: inherit; padding: 3px 6px; }
+  button { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--acc); background: var(--acc); color: #fff; cursor: pointer; }
+  button.sec { background: transparent; color: var(--acc); } button:disabled { opacity: .5; cursor: default; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid color-mix(in srgb, var(--mut) 30%, transparent); vertical-align: top; }
+  th { color: var(--mut); font-weight: 500; font-size: 13px; }
+  #log { background: var(--card); border-radius: 10px; padding: 10px; font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; max-height: 260px; overflow: auto; }
+  .bar { height: 6px; background: color-mix(in srgb, var(--mut) 25%, transparent); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+  .bar > div { height: 100%; width: 0; background: var(--acc); transition: width .2s; }
+  .txt { font-size: 13px; white-space: pre-wrap; } .bad { color: var(--bad); } .ok { color: var(--ok); } .mut { color: var(--mut); }
+  textarea { width: 100%; height: 140px; font: 12px ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<h1>Idea Atlas: WebGPU benchmark</h1>
+<p class="lead">Runs LFM3-1.7B (official LiquidAI ONNX + Doc2LoRA inputs) on this browser's GPU: encoding one paper,
+and decoding with and without a paper's LoRA. The model weights download once from LiquidAI's official Hugging Face repository (about 1.4 to 2.3 GB
+per variant) and are cached in the browser. When it finishes, press <b>Copy results</b> and paste them back to Claude.</p>
+
+<div class="row">
+  <label>Model <select id="model">
+    <option value="q8f16">q8f16: int8 weights, fp16 activations (2.0 GB)</option>
+    <option value="q8">q8: int8 weights, fp32 activations (2.3 GB)</option>
+    <option value="q4f16">q4f16: int4 weights, fp16 activations (1.4 GB)</option>
+  </select></label>
+  <label>Backend <select id="ep"><option>webgpu</option><option>wasm</option></select></label>
+  <label>onnxruntime-web <input id="ortv" value="1.31.1" size="8"></label>
+  <label>Tokens <input id="ntok" value="128" size="4"></label>
+  <button id="run">Run</button>
+  <button id="runall" class="sec">Run all three</button>
+  <button id="clear" class="sec">Clear cache</button>
+  <button id="speed" class="sec">Download speed test</button>
+</div>
+<div class="bar"><div id="prog"></div></div>
+
+<h2>Results</h2>
+<table id="res"><thead><tr><th>model</th><th>load</th><th>encode one paper</th><th>generate with LoRA</th><th>generate without LoRA</th><th>agrees with server</th></tr></thead><tbody></tbody></table>
+
+<h2>Generated text (last run)</h2>
+<table><tr><th style="width:50%">this browser</th><th>server (PyTorch bf16)</th></tr>
+  <tr><td id="g_lora" class="txt mut">-</td><td id="r_lora" class="txt mut">-</td></tr>
+  <tr><td id="g_nolora" class="txt mut">-</td><td id="r_nolora" class="txt mut">-</td></tr></table>
+
+<h2>Log</h2>
+<div id="log"></div>
+<p><button id="copy" class="sec">Copy results</button></p>
+<textarea id="json" readonly></textarea>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const logEl = $("log");
+const RESULTS = { page: "bench-v1", when: new Date().toISOString(), ua: navigator.userAgent, runs: [] };
+function log(msg, cls) {
+  const line = document.createElement("div");
+  line.textContent = `${(performance.now() / 1000).toFixed(1)}s  ${msg}`;
+  if (cls) line.className = cls;
+  logEl.appendChild(line); logEl.scrollTop = logEl.scrollHeight;
+  console.log(msg);
+}
+const prog = (f) => { $("prog").style.width = `${Math.round(100 * f)}%`; };
+const show = () => { RESULTS.log = [...logEl.children].map((d) => d.textContent).slice(-40);
+  $("json").value = JSON.stringify(RESULTS, null, 1); };
+
+// ------------------------------------------------------------------ environment
+async function gpuInfo() {
+  const info = { webgpu: !!navigator.gpu, deviceMemoryGB: navigator.deviceMemory ?? null,
+                 cores: navigator.hardwareConcurrency ?? null };
+  if (!navigator.gpu) return info;
+  const ad = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+  if (!ad) { info.adapter = null; return info; }
+  const ai = ad.info || (ad.requestAdapterInfo ? await ad.requestAdapterInfo() : {});
+  info.adapter = { vendor: ai.vendor, architecture: ai.architecture, device: ai.device, description: ai.description };
+  info.features = [...ad.features].sort();
+  info.limits = { maxBufferSize: ad.limits.maxBufferSize, maxStorageBufferBindingSize: ad.limits.maxStorageBufferBindingSize };
+  return info;
+}
+
+// ------------------------------------------------------------------ files (cached)
+const CACHE = "atlas-bench-v1";
+const PENDING_CACHE = [];   // [url, bytes]: written after the measurement (a 2 GB put can block for minutes)
+async function fetchParallel(url, size, label, onBytes, piece = 64 << 20, conc = 6) {
+  // 64 MB ranged pieces, each read with one arrayBuffer() call (no per-chunk JS loop, which macOS/Chrome
+  // slow down in a background window), 6 at a time
+  let cache = null;
+  try { cache = await caches.open(CACHE); } catch (e) { /* no Cache Storage */ }
+  if (cache) { const hit = await cache.match(url);
+    if (hit) { const b = new Uint8Array(await hit.arrayBuffer()); onBytes(b.length, true); return { bytes: b, cached: true }; } }
+  const buf = new Uint8Array(size);
+  const pieces = [...Array(Math.ceil(size / piece)).keys()];
+  let next = 0;
+  async function worker() {
+    while (next < pieces.length) {
+      const k = pieces[next++], a = k * piece, b = Math.min(size, a + piece) - 1;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const r = await fetch(url, { headers: { Range: `bytes=${a}-${b}` } });
+          if (r.status !== 206) throw new Error(`HTTP ${r.status} for a range request`);
+          const chunk = new Uint8Array(await r.arrayBuffer());
+          if (chunk.length !== b + 1 - a) throw new Error(`short read ${chunk.length} of ${b + 1 - a}`);
+          buf.set(chunk, a); onBytes(chunk.length, false);
+          break;
+        } catch (e) { if (attempt >= 2) throw e; log(`  piece ${k} of ${label}: ${e.message}, retrying`, "mut"); }
+      }
+    }
+  }
+  await Promise.all([...Array(conc)].map(worker));
+  if (cache) PENDING_CACHE.push([url, buf]);
+  return { bytes: buf, cached: false };
+}
+
+async function fetchBytes(url, label, onBytes) {
+  let cache = null;
+  try { cache = await caches.open(CACHE); } catch (e) { /* no Cache Storage */ }
+  if (cache) {
+    const hit = await cache.match(url);
+    if (hit) { const b = new Uint8Array(await hit.arrayBuffer()); onBytes(b.length, true); return { bytes: b, cached: true }; }
+  }
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  const n = +r.headers.get("content-length");
+  const rd = r.body.getReader(); let off = 0, buf;
+  if (n) { buf = new Uint8Array(n);
+    for (;;) { const { done, value } = await rd.read(); if (done) break; buf.set(value, off); off += value.length; onBytes(value.length, false); } }
+  else { const parts = [];                     // no content-length: collect, then join
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); off += value.length; onBytes(value.length, false); }
+    buf = new Uint8Array(off); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; } }
+  if (cache) {
+    try { await cache.put(url, new Response(buf, { headers: { "content-length": String(n) } })); }
+    catch (e) { log(`cache put failed for ${label} (${e.message}); will download again next time`, "mut"); }
+  }
+  return { bytes: buf, cached: false };
+}
+
+// graph (with the Doc2LoRA inputs) from this server; weights straight from LiquidAI's official repo
+const HF = "https://huggingface.co/LiquidAI/LFM3-1.7B-ONNX/resolve/57c125dfa29f2d39157e280b1d1f7480b8736d8d/onnx/";
+const MODEL_FILES = {
+  q8: [["model_q8.onnx_data", 1965349888], ["model_q8.onnx_data_1", 303104000]],
+  q8f16: [["model_q8f16.onnx_data", 2025440256]],
+  q4f16: [["model_q4f16.onnx_data", 1382930432]],
+};
+const modelSizes = (name) => MODEL_FILES[name].reduce((a, [, n]) => a + n, 0);
+
+// ------------------------------------------------------------------ fp16 helpers
+function f32ToF16(f32) {   // round-to-nearest-even float32 -> float16 bits
+  const out = new Uint16Array(f32.length), fv = new Float32Array(1), iv = new Uint32Array(fv.buffer);
+  for (let i = 0; i < f32.length; i++) {
+    fv[0] = f32[i]; const x = iv[0], s = (x >>> 16) & 0x8000; let e = ((x >>> 23) & 0xff) - 127 + 15, m = x & 0x7fffff;
+    if (e >= 31) out[i] = s | 0x7c00 | (((x >>> 23) & 0xff) === 0xff && m ? 0x200 : 0);
+    else if (e <= 0) { if (e < -10) out[i] = s; else { m |= 0x800000; const sh = 14 - e; let h = m >> sh; if ((m >> (sh - 1)) & 1 && ((m & ((1 << (sh - 1)) - 1)) || (h & 1))) h++; out[i] = s | h; } }
+    else { let h = (e << 10) | (m >> 13); if ((m >> 12) & 1 && ((m & 0xfff) || (h & 1))) h++; out[i] = s | h; }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ one run
+let ort = null, ortVersion = null;
+async function loadOrt(ver, ep) {
+  if (ort && ortVersion === ver) return ort;
+  const base = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ver}/dist/`;
+  ort = await import(base + (ep === "webgpu" ? "ort.webgpu.min.mjs" : "ort.min.mjs"));
+  ort.env.wasm.wasmPaths = base;
+  ort.env.logLevel = "warning";
+  ortVersion = ver;
+  log(`onnxruntime-web ${ver} loaded`);
+  return ort;
+}
+
+async function runOne(name, assets, vocab, ep, ver, ntok) {
+  const R = { model: name, ep, ort: ver };
+  RESULTS.runs.push(R); show();
+  const decode = (ids) => { const hex = ids.map((i) => vocab[i] || "").join(""); const b = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < b.length; i++) b[i] = parseInt(hex.substr(2 * i, 2), 16); return new TextDecoder().decode(b); };
+  try {
+    await loadOrt(ver, ep);
+    // ---- download
+    const total = modelSizes(name); let got = 0, cachedAll = true, lastLog = 0;
+    const t0 = performance.now();
+    const onBytes = (n, c) => { got += n; if (!c) cachedAll = false; prog(got / total);
+      if (performance.now() - lastLog > 5000) { lastLog = performance.now();
+        log(`  ${(got / 1e6).toFixed(0)} / ${(total / 1e6).toFixed(0)} MB (${(got / 1e6 / ((performance.now() - t0) / 1000)).toFixed(1)} MB/s)`); } };
+    const graph = (await fetchBytes(`models/hf_${name}_lora.onnx`, "graph", () => {})).bytes;
+    const ext = [];
+    for (const [f] of MODEL_FILES[name]) {
+      log(`fetching ${f} from Hugging Face`);
+      try { ext.push({ path: f, data: (await fetchParallel(HF + f, MODEL_FILES[name].find(([g]) => g === f)[1], f, onBytes)).bytes }); }
+      catch (e) { if (!(e instanceof RangeError)) throw e;      // buffer too big for this browser:
+        log(`  ${e.message}: letting onnxruntime fetch ${f} itself`, "mut"); ext.push({ path: f, data: HF + f }); }
+    }
+    R.download_s = +((performance.now() - t0) / 1000).toFixed(1); R.download_MB = Math.round(total / 1e6); R.from_cache = cachedAll;
+    log(`${name}: ${R.download_MB} MB in ${R.download_s} s${cachedAll ? " (cache)" : ""}`);
+    // ---- session
+    const t1 = performance.now();
+    const presentNames = [];
+    const sess = await ort.InferenceSession.create(graph, {
+      executionProviders: [ep], externalData: ext, graphOptimizationLevel: "all",
+      preferredOutputLocation: ep === "webgpu" ? "gpu-buffer" : "cpu",
+    });
+    ext.length = 0;
+    R.session_s = +((performance.now() - t1) / 1000).toFixed(1);
+    log(`session created in ${R.session_s} s; inputs ${sess.inputNames.length}, outputs ${sess.outputNames.length}`);
+    const f16 = name.endsWith("f16");
+    const dt = f16 ? "float16" : "float32";
+    const zeros = (n) => (f16 ? new Uint16Array(n) : new Float32Array(n));
+    const inputs = sess.inputNames;
+    // ---- LoRA tensors: uploaded to the GPU once
+    const rank = assets.rank;
+    for (const [k, f, T] of (f16 ? [["At16", "lora_At_f16.bin", Uint16Array], ["B16", "lora_B_f16.bin", Uint16Array]]
+                                 : [["At32", "lora_At_f32.bin", Float32Array], ["B32", "lora_B_f32.bin", Float32Array]]))
+      if (!assets[k]) { log(`loading the paper's LoRA (${f})`); assets[k] = new T((await fetchBytes(`assets/${f}`, f, () => {})).bytes.buffer); }
+    const atAll = assets[f16 ? "At16" : "At32"], bAll = assets[f16 ? "B16" : "B32"];
+    const lora = {}, loraZero = {};
+    let dev = null;
+    if (ep === "webgpu") { try { dev = await ort.env.webgpu.device; } catch (e) { dev = null; } }
+    R.lora_upload = dev ? "gpu-buffer" : "cpu";
+    for (let j = 0; j < 16; j++) {
+      const L = 8 + j;
+      const at = atAll.subarray(j * 7680 * rank, (j + 1) * 7680 * rank), b = bAll.subarray(j * rank * 2048, (j + 1) * rank * 2048);
+      for (const [key, arr, dims] of [[`lora_At.${L}`, at, [7680, rank]], [`lora_B.${L}`, b, [rank, 2048]]]) {
+        if (dev) {
+          const buf = dev.createBuffer({ size: Math.ceil(arr.byteLength / 16) * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+          dev.queue.writeBuffer(buf, 0, arr.buffer, arr.byteOffset, arr.byteLength);
+          lora[key] = ort.Tensor.fromGpuBuffer(buf, { dataType: dt, dims });
+        } else lora[key] = new ort.Tensor(dt, arr, dims);
+      }
+      loraZero[`lora_At.${L}`] = new ort.Tensor(dt, zeros(7680), [7680, 1]);
+      loraZero[`lora_B.${L}`] = new ort.Tensor(dt, zeros(2048), [1, 2048]);
+    }
+    const emptyState = () => {
+      const s = {};
+      for (const n of inputs) {
+        if (n.startsWith("past_conv")) s[n] = new ort.Tensor(dt, zeros(2048 * 7), [1, 2048, 7]);
+        else if (n.startsWith("past_key_values")) s[n] = new ort.Tensor(dt, zeros(0), [1, 4, 0, 128]);
+      }
+      return s;
+    };
+    const i64 = (a) => BigInt64Array.from(a.map((x) => BigInt(x)));
+    const presentToPast = (out) => {
+      const s = {};
+      for (const [k, v] of Object.entries(out)) {
+        if (k.startsWith("present_conv")) s[k.replace("present_conv", "past_conv")] = v;
+        else if (k.startsWith("present.")) s["past_key_values." + k.slice(8)] = v;
+      }
+      return s;
+    };
+    const stateOutputs = sess.outputNames.filter((n) => n.startsWith("present"));
+    async function step(tokens, pos0, state, loraFeeds, fetchHidden = false) {
+      const T = tokens.length;
+      const feeds = { input_ids: new ort.Tensor("int64", i64(tokens), [1, T]),
+        position_ids: new ort.Tensor("int64", i64([...Array(T).keys()].map((k) => k + pos0)), [1, T]),
+        attention_mask: new ort.Tensor("int64", i64(Array(pos0 + T).fill(1)), [1, pos0 + T]),
+        ...state, ...loraFeeds };
+      if (inputs.includes("logits_to_keep")) feeds.logits_to_keep = new ort.Tensor("int64", i64([1]), [1]);
+      const fetch = ["logits", ...(fetchHidden ? sess.outputNames.filter((n) => n.startsWith("hidden.")) : stateOutputs)];
+      const out = await sess.run(feeds, fetch);
+      return out;
+    }
+    async function toCpu(t) { return t.location === "cpu" ? t.data : await t.getData(); }
+    const dispose = (st) => { for (const v of Object.values(st)) if (v && v.location === "gpu-buffer") v.dispose(); };
+    function pick(logits, history, pen) {
+      const l = Float32Array.from(logits);   // repetition penalty as in transformers
+      for (const id of new Set(history)) l[id] = l[id] > 0 ? l[id] / pen : l[id] * pen;
+      let best = 0; for (let i = 1; i < l.length; i++) if (l[i] > l[best]) best = i;
+      return best;
+    }
+    async function generate(loraFeeds, n, refIds) {
+      const p = assets.prompt_ids;
+      let st = emptyState();
+      const t0 = performance.now();
+      let out = await step(p, 0, st, loraFeeds);
+      let lg = await toCpu(out.logits); out.logits.dispose?.();
+      const ttft = performance.now() - t0;
+      const ids = [pick(lg, p, assets.rep_penalty)];
+      st = presentToPast(out);
+      const t1 = performance.now();
+      while (ids.length < n && !assets.eos_ids.includes(ids[ids.length - 1])) {
+        out = await step([ids[ids.length - 1]], p.length + ids.length - 1, st, loraFeeds);
+        dispose(st); st = presentToPast(out);
+        lg = await toCpu(out.logits); out.logits.dispose?.();
+        ids.push(pick(lg, [...p, ...ids], assets.rep_penalty));
+      }
+      const dec = (performance.now() - t1) / 1000;
+      dispose(st);
+      let agree = 0; while (agree < Math.min(ids.length, refIds.length) && ids[agree] === refIds[agree]) agree++;
+      return { ids, ttft_ms: Math.round(ttft), decode_tok_s: +((ids.length - 1) / dec).toFixed(1), n: ids.length, agree };
+    }
+    // ---- encoder: one paper's context, hidden states of layers 8-23
+    const ctx = assets.enc_ctx_ids, times = [];
+    for (let k = 0; k < 4; k++) {
+      const t = performance.now();
+      const out = await step(ctx, 0, emptyState(), loraZero, true);
+      const h = await toCpu(out["hidden.23"]);
+      times.push(performance.now() - t);
+      if (k === 0) {
+        let bad = 0;
+        for (let i = 0; i < h.length; i++) bad += f16 ? ((h[i] & 0x7c00) === 0x7c00) : !Number.isFinite(h[i]);
+        R.encode_hidden_nonfinite = bad;
+      }
+      for (const v of Object.values(out)) if (v.location === "gpu-buffer") v.dispose();
+    }
+    R.encode_tokens = ctx.length; R.encode_ms_first = Math.round(times[0]);
+    R.encode_ms = Math.round(times.slice(1).reduce((a, b) => a + b) / 3);
+    log(`encode ${ctx.length} tokens: first ${R.encode_ms_first} ms, then ${R.encode_ms} ms`);
+    // ---- generation
+    const gl = await generate(lora, ntok, assets.ref_ids);
+    R.lora = { ttft_ms: gl.ttft_ms, decode_tok_s: gl.decode_tok_s, tokens: gl.n, agree_prefix: gl.agree };
+    $("g_lora").textContent = decode(gl.ids); $("g_lora").className = "txt";
+    log(`with LoRA: first token ${gl.ttft_ms} ms, ${gl.decode_tok_s} tok/s, first ${gl.agree} of ${gl.n} tokens as on the server`);
+    const g0 = await generate(loraZero, 48, assets.ref_nolora_ids);
+    R.nolora = { ttft_ms: g0.ttft_ms, decode_tok_s: g0.decode_tok_s, tokens: g0.n, agree_prefix: g0.agree };
+    $("g_nolora").textContent = decode(g0.ids); $("g_nolora").className = "txt";
+    log(`without LoRA: ${g0.decode_tok_s} tok/s, first ${g0.agree} of ${g0.n} tokens as on the server`);
+    R.text_lora = decode(gl.ids).slice(0, 400); R.text_nolora = decode(g0.ids).slice(0, 200);
+    for (const t of Object.values(lora)) t.dispose?.();
+    await sess.release();
+    for (const [url, bytes] of PENDING_CACHE.splice(0)) {      // keep the weights for the next visit
+      log("saving the weights in the browser cache for next time");
+      try { await (await caches.open(CACHE)).put(url, new Response(bytes, { headers: { "content-length": String(bytes.length) } })); }
+      catch (e) { log(`cache put failed (${e.message}); the next run downloads again`, "mut"); }
+    }
+    R.ok = true;
+  } catch (e) {
+    R.ok = false; R.error = String(e && e.message || e).slice(0, 600);
+    log(`${name} failed: ${R.error}`, "bad");
+  }
+  addRow(R); show();
+}
+
+function addRow(R) {
+  const tr = document.createElement("tr");
+  const cell = (s, cls) => { const td = document.createElement("td"); td.textContent = s; if (cls) td.className = cls; tr.appendChild(td); };
+  cell(`${R.model} (${R.ep})`);
+  if (!R.ok) { cell(R.error || "failed", "bad"); for (let i = 0; i < 4; i++) cell(""); }
+  else {
+    cell(`${R.download_MB} MB, ${R.download_s} s${R.from_cache ? " (cache)" : ""}; session ${R.session_s} s`);
+    cell(`${R.encode_tokens} tokens: ${R.encode_ms} ms`);
+    cell(`first token ${R.lora.ttft_ms} ms, ${R.lora.decode_tok_s} tok/s`);
+    cell(`${R.nolora.decode_tok_s} tok/s`);
+    cell(`${R.lora.agree_prefix}/${R.lora.tokens} and ${R.nolora.agree_prefix}/${R.nolora.tokens} tokens`);
+  }
+  $("res").querySelector("tbody").appendChild(tr);
+}
+
+// ------------------------------------------------------------------ assets + buttons
+let ASSETS = null, VOCAB = null;
+async function assets() {
+  if (ASSETS) return ASSETS;
+  log("loading assets (prompt, references, vocabulary)");
+  ASSETS = await (await fetch("assets/assets.json")).json();
+  VOCAB = await (await fetch("assets/vocab.json")).json();
+  log(`assets: prompt, references and vocabulary loaded`);
+  $("r_lora").textContent = ASSETS.ref_text; $("r_lora").className = "txt";
+  $("r_nolora").textContent = ASSETS.ref_nolora_text; $("r_nolora").className = "txt";
+  log(`assets: paper "${ASSETS.title}", LoRA rank ${ASSETS.rank}, prompt ${ASSETS.prompt_ids.length} tokens`);
+  return ASSETS;
+}
+async function go(models) {
+  for (const b of ["run", "runall", "clear"]) $(b).disabled = true;
+  try {
+    if (!RESULTS.env) { RESULTS.env = await gpuInfo(); log(`GPU: ${JSON.stringify(RESULTS.env.adapter)}; f16 shader: ${RESULTS.env.features?.includes("shader-f16")}`); }
+    const a = await assets();
+    for (const m of models) await runOne(m, a, VOCAB, $("ep").value, $("ortv").value.trim(), +$("ntok").value);
+  } catch (e) { log(`failed: ${e && e.message || e}`, "bad"); RESULTS.error = String(e && e.message || e); }
+  finally { for (const b of ["run", "runall", "clear"]) $(b).disabled = false; prog(0); show(); }
+}
+$("run").onclick = () => go([$("model").value]);
+$("runall").onclick = () => go(["q8f16", "q8", "q4f16"]);
+$("speed").onclick = async () => {   // 64 MB from the Hugging Face CDN, one request and 4 parallel ones
+  const url = HF + "model_q4f16.onnx_data", MB = 1 << 20, out = {};
+  const one = async (a, n) => { const r = await fetch(url, { headers: { Range: `bytes=${a}-${a + n - 1}` }, cache: "no-store" });
+    return (await r.arrayBuffer()).byteLength; };
+  $("speed").disabled = true;
+  try {
+    log("speed test: 64 MB in one request ...");
+    let t = performance.now(); await one(0, 64 * MB); out.one_request_MBps = +(64 / ((performance.now() - t) / 1000)).toFixed(1);
+    log(`  one request: ${out.one_request_MBps} MB/s`);
+    log("speed test: 64 MB in 4 parallel requests ...");
+    t = performance.now(); await Promise.all([0, 1, 2, 3].map((k) => one(128 * MB + k * 16 * MB, 16 * MB)));
+    out.four_requests_MBps = +(64 / ((performance.now() - t) / 1000)).toFixed(1);
+    log(`  4 parallel: ${out.four_requests_MBps} MB/s`);
+    const rt = performance.getEntriesByType("resource").filter((e) => e.name.includes("hf.co") || e.name.includes("huggingface"));
+    out.protocols = [...new Set(rt.map((e) => e.nextHopProtocol || "(hidden)"))];
+    log(`  protocols seen: ${out.protocols.join(", ")}`);
+  } catch (e) { log(`speed test failed: ${e.message}`, "bad"); out.error = e.message; }
+  RESULTS.speed = out; show(); $("speed").disabled = false;
+};
+$("clear").onclick = async () => { await caches.delete(CACHE); log("cache cleared"); };
+$("copy").onclick = async () => { show(); await navigator.clipboard.writeText($("json").value); log("results copied", "ok"); };
+const q = new URLSearchParams(location.search);
+for (const k of ["model", "ep", "ortv", "ntok"]) if (q.get(k)) $(k).value = q.get(k);
+if (!navigator.gpu) log("This browser has no WebGPU (navigator.gpu). Use a recent Chrome or Edge.", "bad");
+if (q.get("auto")) go([$("model").value]);
+</script>
+</body>
+</html>

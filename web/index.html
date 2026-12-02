@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Idea Atlas</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Caveat:wght@500;600&display=swap">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">
+      <span class="name">Idea Atlas</span>
+      <nav class="tabs"><a href="#/" data-tab="map" class="on">Map</a><a href="#/how" data-tab="how">How it works</a></nav>
+    </div>
+    <form id="search-form" class="search" autocomplete="off">
+      <div class="scope" id="scope">
+        <button type="button" data-scope="text" class="on" title="Embed a text and place it on the map">Text</button>
+        <button type="button" data-scope="title" title="Papers whose title contains every word">Title</button>
+        <button type="button" data-scope="author" title="One author's papers, coloured by year" hidden>Author</button>
+      </div>
+      <input id="search" placeholder="Place a text on the map (paste a title or abstract)…">
+      <div id="results" class="pop" hidden></div>
+    </form>
+    <div class="right">
+      <div class="seg" id="colour" title="Colour the dots by field or by year">
+        <button type="button" data-c="sub" class="on">Field</button><button type="button" data-c="year">Year</button>
+      </div>
+      <button type="button" id="gear" class="icon" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M11.1 1.5l.4 2.3c.5.2 1 .5 1.5.8l2.2-.8 1.1 1.9-1.8 1.5c.1.6.1 1.1 0 1.7l1.8 1.5-1.1 1.9-2.2-.8c-.5.3-1 .6-1.5.8l-.4 2.3H8.9l-.4-2.3c-.5-.2-1-.5-1.5-.8l-2.2.8-1.1-1.9 1.8-1.5a5 5 0 010-1.7L3.7 5.7l1.1-1.9 2.2.8c.5-.3 1-.6 1.5-.8l.4-2.3h2.2zM10 7a2.5 2.5 0 100 5 2.5 2.5 0 000-5z" transform="translate(0 1.2)"/></svg>
+      </button>
+    </div>
+    <div id="gear-pop" class="pop" hidden>
+      <label>Layout <select id="layout"></select></label>
+      <label title="How many papers to draw at the current zoom">Density <input id="density" type="range" min="-2" max="4" step="1" value="1"></label>
+      <label title="How a blank point borrows an embedding from its 8 nearest papers">Blank point
+        <select id="wmode">
+          <option value="affine">extrapolate (weights may be negative)</option>
+          <option value="convex">snap to the papers (weights ≥ 0)</option>
+        </select></label>
+      <label title="What the model reads when you ask about a paper (points and boxes always answer from their embedding)">Answer from (papers)
+        <select id="cmode">
+          <option value="adapter+text">embedding + abstract</option>
+          <option value="text">abstract only (no embedding)</option>
+          <option value="titles">embedding + title</option>
+          <option value="adapter">embedding only</option>
+        </select></label>
+      <label class="check"><input type="checkbox" id="lines"> Show mixing lines</label>
+      <div id="corpus" class="caption"></div>
+    </div>
+  </header>
+
+  <main id="view-map">
+    <div id="map-wrap">
+      <canvas id="map"></canvas>
+      <div id="loader" role="progressbar" aria-label="Loading the map"><div class="ld-card">
+        <div class="ld-title">Loading the map</div>
+        <div class="ld-bar"><i id="ld-fill"></i></div>
+        <div id="ld-step">Starting…</div>
+      </div></div>
+      <div id="tip" hidden></div>
+      <div id="legend" class="float"></div>
+      <div id="hint" class="float" hidden>Drag to pan · wheel to zoom · click a paper or a blank spot · shift-drag a box · Esc resets · <a href="#/how">How it works</a></div>
+      <div id="year-pill" class="float" title="Show the map as it was in a given year (papers up to that year)">
+        <button type="button" id="year-play" class="icon" aria-label="Play">▶</button>
+        <input id="year-t" type="range" step="1">
+        <span id="year-l"></span>
+      </div>
+      <div id="author-card" class="float" hidden></div>
+
+      <div id="insp" class="float" hidden>
+        <div class="insp-head" id="insp-head">
+          <span class="badge" id="insp-badge">Point</span>
+          <div class="insp-title" id="insp-title"></div>
+          <button type="button" class="icon" id="insp-dock" title="Dock as a side panel">⇥</button>
+          <button type="button" class="icon" id="insp-x" title="Close (Esc)">×</button>
+        </div>
+        <div class="insp-body" id="insp-body">
+          <div class="prog-slot" id="prog-slot"></div>
+          <div class="chips" id="chips"></div>
+          <form id="custom-form" hidden><input id="custom-prompt" placeholder="Your own prompt, then Enter…"></form>
+          <div id="out" class="out"></div>
+          <div id="warn" class="warnline" hidden></div>
+          <details id="mix" hidden><summary></summary><ol id="mix-list"></ol></details>
+          <details id="abs" hidden open><summary>Abstract</summary><div id="abs-text"></div></details>
+          <div id="chat-log"></div>
+        </div>
+        <form id="chat-form"><input id="chat-in" placeholder="Ask the model with this point's LoRA loaded…"><button>Ask</button></form>
+      </div>
+    </div>
+  </main>
+
+  <main id="view-how" hidden>
+    <article class="how">
+      <h1>How Idea Atlas turns a place on the map into text</h1>
+      <p class="lead">Idea Atlas is a map of research papers. Each dot is a paper. You can click a
+        dot, click an empty spot between dots, or drag a box over a region. A language model then
+        writes what idea sits at that place and answers your questions about it. The method is
+        <em>Doc2LoRA embeddings</em>; the
+        <a href="https://skojaku.github.io/doc2lora-embedding/" target="_blank" rel="noopener">project page</a>
+        describes it in detail.</p>
+
+      <figure class="shot">
+        <img src="/static/img/app-overview.jpg" alt="The whole map: coloured dots on grey shading, with region names." loading="lazy">
+        <figcaption><b>Fig. 1.</b> The map. Each dot is a paper, coloured by its broad field. The
+          bold names are region names written by the model (section 4).</figcaption>
+      </figure>
+
+      <h2>1. A Doc2LoRA latent can be turned back into text</h2>
+      <p>Most text embeddings give a point that can only be compared with other points. You learn
+        that two papers are similar, but not what either paper is about. A Doc2LoRA embedding can
+        also be read back as text.</p>
+      <p>This takes two steps (Fig. 2). First, a network called a <em>hypernetwork</em> reads a
+        paper's title and abstract and writes a compact block of numbers: the paper's
+        <strong class="key">latent</strong> (top row). Second, a decoder turns any latent into a
+        <strong class="key">LoRA adapter</strong>: a small add-on to a language model that makes the
+        model answer as if it had read the paper (bottom row). The language model is LFM3-1.7B,
+        with 1.7 billion parameters.</p>
+      <p>The latent is the paper's position. To ask what a position means, we turn it into an
+        adapter, load the adapter, and ask a question such as "name the research topic".</p>
+      <figure class="paperfig">
+        <img src="/static/img/fig1-pipeline.png" alt="Encode: text to Doc2LoRA encoder to a latent cube. Decode: latent cube to Doc2LoRA decoder to a LoRA adapter. Right: points on a map, with blended points on a path between two papers." loading="lazy">
+        <figcaption><b>Fig. 2.</b> Encode: a paper becomes a latent. Decode: any latent, including
+          a blend of papers, becomes a LoRA adapter. Figure from the paper. The paper also learns a
+          reversible reshaping g<sub>&theta;</sub> that improves search. This map uses the
+          encoder's latent directly, without it.</figcaption>
+      </figure>
+
+      <h2>2. The average of two latents decodes to a mix of both</h2>
+      <p>A latent is a list of numbers, so latents can be averaged. A weighted average of two
+        papers' latents is a new point. It can be loaded and asked like a paper.</p>
+      <p>The paper shows this with two recipes (Fig. 3). The adapter of an Italian recipe (cacio e
+        pepe) names Pecorino Romano as the cheese. Halfway between it and a Japanese noodle soup
+        (kake udon), the model describes <em>Kake Udon with Creamy Parmesan Sauce</em>. The noodles
+        come from one recipe and the cheese from the other.</p>
+      <figure class="paperfig">
+        <div class="trio">
+          <div><img src="/static/img/recipe-cacio-e-pepe.jpg" alt="Cacio e pepe" loading="lazy"><span>cacio e pepe</span></div>
+          <div class="mid"><img src="/static/img/recipe-midpoint.jpg" alt="Kake udon with creamy parmesan sauce" loading="lazy"><span>halfway</span></div>
+          <div><img src="/static/img/recipe-kake-udon.jpg" alt="Kake udon" loading="lazy"><span>kake udon</span></div>
+        </div>
+        <figcaption><b>Fig. 3.</b> Two recipes and the dish decoded halfway between them,
+          <em>Kake Udon with Creamy Parmesan Sauce</em> (from the project page). Doc2LoRA writes
+          the text. The pictures are illustrations drawn from each description.</figcaption>
+      </figure>
+      <p class="take">A blank spot, a box and a region name are each a
+        <span class="hot">weighted average of paper latents</span>.</p>
+
+      <h2>3. The map places papers with similar latents close together</h2>
+      <p>A latent has thousands of numbers, so it cannot be drawn directly. We first compress each
+        latent to 128 numbers with PCA, which keeps the directions along which papers differ most.
+        We then link each paper to its most similar papers. UMAP lays this network out in two
+        dimensions and tries to keep near neighbours near. Papers on related questions therefore
+        end up close together.</p>
+      <p>Zoomed out, the map draws only the most cited papers of each area as dots. The grey
+        shading underneath shows where all papers are. More dots appear as you zoom in.</p>
+
+      <h2>4. Region names are decoded from region averages</h2>
+      <p>The model writes the region names. We cut the map into regions at three levels of detail:
+        10, 36 and 120 regions. For each region, we average the latents of a sample of its papers
+        and ask the adapter of that average for a short name.</p>
+      <p>Big regions get broad names, and small regions get specific ones. The paper predicts this.
+        An average of many diverse papers is a shorter latent, and shorter latents decode to broader
+        names (Fig. 4).</p>
+      <figure class="paperfig narrow">
+        <img src="/static/img/fig2c.png" alt="Labels decoded from averages of physics topics at three levels: field, division, subfield, against vector length." loading="lazy">
+        <figcaption><b>Fig. 4.</b> Names decoded from averages of physics papers at three levels of
+          the PACS hierarchy (orange; grey: the official name where different). Coarser groups have
+          shorter average latents and get broader names. Figure from the paper.</figcaption>
+      </figure>
+
+      <h2>5. A blank spot takes its latent from the 8 nearest papers</h2>
+      <p>An empty spot has no paper, so it has no latent of its own. We take the 8 papers nearest
+        the click on the map. We find one weight per paper so that the weighted average of their
+        <em>positions</em> is exactly the click; the weights add up to 1. The same weights then mix
+        the papers' <em>latents</em>, and the model decodes that mixture (Fig. 5).</p>
+      <figure>
+        <svg class="sk" viewBox="0 0 760 310" role="img" aria-label="A clicked point surrounded by eight papers, each with a weight. The weights mix the papers' latents into one latent. The LLM with that latent's LoRA adapter writes the topic.">
+          <defs><filter id="rough5" x="-2%" y="-2%" width="104%" height="104%" color-interpolation-filters="sRGB">
+            <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/>
+            <feDisplacementMap in="SourceGraphic" in2="n" scale="5" xChannelSelector="R" yChannelSelector="G" result="d"/>
+            <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" seed="3" result="g"/>
+            <feColorMatrix in="g" type="matrix" values="0.2 0 0 0 0.8  0.2 0 0 0 0.8  0.2 0 0 0 0.8  0 0 0 0 1" result="gg"/>
+            <feBlend in="d" in2="gg" mode="multiply" result="m"/>
+            <feColorMatrix in="d" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -0.7 -0.7 -0.7 0 2.0" result="mk"/>
+            <feComposite in="mk" in2="d" operator="in" result="mk2"/>
+            <feComposite in="m" in2="mk2" operator="in" result="gr"/>
+            <feMerge><feMergeNode in="d"/><feMergeNode in="gr"/></feMerge>
+          </filter></defs>
+          <g filter="url(#rough5)" stroke-linecap="round" stroke-linejoin="round">
+            <g stroke="#6B6B6B" stroke-width="1.6" opacity=".6">
+              <line x1="170" y1="150" x2="95" y2="90"/><line x1="170" y1="150" x2="200" y2="62"/>
+              <line x1="170" y1="150" x2="262" y2="115"/><line x1="170" y1="150" x2="250" y2="210"/>
+              <line x1="170" y1="150" x2="160" y2="245"/><line x1="170" y1="150" x2="72" y2="200"/>
+              <line x1="170" y1="150" x2="55" y2="140"/><line x1="170" y1="150" x2="122" y2="52"/>
+            </g>
+            <g fill="#D9D9D9" stroke="#000" stroke-width="1.8">
+              <circle cx="95" cy="90" r="7"/><circle cx="200" cy="62" r="7"/><circle cx="262" cy="115" r="7"/>
+              <circle cx="250" cy="210" r="7"/><circle cx="160" cy="245" r="7"/><circle cx="72" cy="200" r="7"/>
+              <circle cx="55" cy="140" r="7"/><circle cx="122" cy="52" r="7"/>
+            </g>
+            <circle cx="170" cy="150" r="12" fill="#FDFBF7" stroke="#FBF9F4" stroke-width="7"/>
+            <circle cx="170" cy="150" r="12" fill="none" stroke="#B14434" stroke-width="3.2"/>
+            <!-- arrow: click -> mixed latent -->
+            <g fill="none" stroke="#000" stroke-width="2.6">
+              <line x1="308" y1="146" x2="368" y2="146"/><polyline points="357,139 368,146 357,153"/>
+            </g>
+            <!-- the mixed latent: a cube, as in Fig. 2 -->
+            <g stroke="#B14434" stroke-width="2.6">
+              <path d="M395 122 H451 V178 H395 Z" fill="#B14434" fill-opacity=".16"/>
+              <path d="M395 122 L411 106 H467 L451 122 Z" fill="#B14434" fill-opacity=".30"/>
+              <path d="M451 122 L467 106 V162 L451 178 Z" fill="#B14434" fill-opacity=".08"/>
+            </g>
+            <g fill="none" stroke="#000" stroke-width="2.6">
+              <line x1="490" y1="142" x2="545" y2="142"/><polyline points="534,135 545,142 534,149"/>
+            </g>
+            <!-- the LLM with the adapter loaded -->
+            <g stroke="#6B6B6B" stroke-width="1.1" opacity=".75">
+              <path d="M575 114 L610 100 M575 114 L610 127 M575 114 L610 154 M575 114 L610 181
+                       M575 141 L610 100 M575 141 L610 127 M575 141 L610 154 M575 141 L610 181
+                       M575 168 L610 100 M575 168 L610 127 M575 168 L610 154 M575 168 L610 181
+                       M610 100 L645 114 M610 127 L645 114 M610 154 L645 114 M610 181 L645 114
+                       M610 100 L645 141 M610 127 L645 141 M610 154 L645 141 M610 181 L645 141
+                       M610 100 L645 168 M610 127 L645 168 M610 154 L645 168 M610 181 L645 168"/>
+            </g>
+            <g fill="#FDFBF7" stroke="#000" stroke-width="1.8">
+              <circle cx="575" cy="114" r="6"/><circle cx="575" cy="141" r="6"/><circle cx="575" cy="168" r="6"/>
+              <circle cx="610" cy="100" r="6"/><circle cx="610" cy="127" r="6"/><circle cx="610" cy="154" r="6"/><circle cx="610" cy="181" r="6"/>
+              <circle cx="645" cy="114" r="6"/><circle cx="645" cy="141" r="6"/><circle cx="645" cy="168" r="6"/>
+            </g>
+            <g fill="none" stroke="#000" stroke-width="2.6">
+              <line x1="662" y1="142" x2="700" y2="142"/><polyline points="689,135 700,142 689,149"/>
+            </g>
+            <!-- aside arrow -->
+            <path d="M330 282 Q 250 300 182 276" fill="none" stroke="#6B6B6B" stroke-width="1.4"/>
+            <polyline points="191,274 182,276 188,283" fill="none" stroke="#6B6B6B" stroke-width="1.4"/>
+          </g>
+          <g class="w">
+            <text x="78" y="82">0.21</text><text x="207" y="47">0.18</text><text x="288" y="112">0.15</text>
+            <text x="272" y="229">0.14</text><text x="158" y="274">0.12</text><text x="46" y="218">0.09</text>
+            <text x="27" y="146">0.07</text><text x="112" y="38">0.04</text>
+          </g>
+          <text class="hot" x="192" y="158" text-anchor="start">your click</text>
+          <text class="hot" x="431" y="214">mixed latent</text>
+          <text class="w" x="431" y="242">0.21 z&#8321; + 0.18 z&#8322; + &#8230;</text>
+          <text class="ink" x="610" y="214">LLM + LoRA</text>
+          <text class="ink" x="730" y="149">topic</text>
+          <text class="aside" x="336" y="288" text-anchor="start">same weights rebuild the click</text>
+        </svg>
+        <figcaption><b>Fig. 5.</b> Decoding a blank spot. The weights that rebuild the click from
+          the 8 nearest positions also mix the 8 latents.</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="/static/img/app-point.jpg" alt="A clicked blank spot with the floating window showing the decoded topic." loading="lazy">
+        <figcaption><b>Fig. 6.</b> A blank spot decoded in the app. The window shows the topic. The
+          chips switch to a title, an abstract or open questions. "Mixed papers" lists the 8 papers
+          and their weights.</figcaption>
+      </figure>
+      <p>Inside the group of 8, all weights are positive, and the point is a blend of real papers.
+        Near the edge of the map, rebuilding the click needs some negative weights. The mixture
+        then <em>extrapolates</em> beyond the papers. This can produce new combinations, and also
+        generic or broken text. The window warns you when this happens. With <em>Blank point:
+        snap</em> in the settings (&#9881;), all weights stay at zero or above.</p>
+
+      <h2>6. A box decodes the average latent of the papers inside it</h2>
+      <p>Hold Shift and drag a box. The papers inside are averaged with equal weights, and the model
+        decodes the average. This answers the question "what is this area about?". The rest of the
+        map dims so that the box stands out.</p>
+      <p>The server recomputes each latent from the paper's text when it is needed, at about 0.03 s
+        per paper. A box with more than 128 papers is therefore represented by a random sample of
+        128, and the window says so. A box takes about 10 seconds. The bar at the top of the window
+        shows the stage: waiting for the GPU, embedding the papers, generating.</p>
+      <figure class="shot">
+        <img src="/static/img/app-box.jpg" alt="A box on the map with the outside dimmed and the window showing the decoded mean." loading="lazy">
+        <figcaption><b>Fig. 7.</b> A box of 2,252 papers, decoded from a sample of 128.</figcaption>
+      </figure>
+
+      <h2>7. Questions go to the model with the target's adapter loaded</h2>
+      <p>The input at the bottom of the window sends your question to the language model. The
+        adapter of the current target is loaded: a paper, a blank spot or a box. The decoded text
+        counts as the first turn of the conversation. You can follow up with questions such as
+        "what methods would they use?" or "what is still open?".</p>
+      <p>For a single paper, the setting <em>Answer from</em> chooses what the model reads besides
+        the adapter: the abstract, the title, or nothing. Blank spots and boxes answer from the
+        adapter only. The abstracts of the mixed papers describe those papers; the point itself has
+        no abstract.</p>
+
+      <section id="how-corpus">
+      <h2>8. The author view colours one person's papers by year</h2>
+      <p>Choose <em>Author</em> in the search box and type a name. The map dims and shows that
+        person's papers. The colour runs from dark blue (oldest) to yellow (newest). The slider at
+        the bottom plays the career year by year. A box in this view averages only that person's
+        papers, so you can ask what they worked on in one area or period.</p>
+      <figure class="shot">
+        <img src="/static/img/app-author.jpg" alt="Author view of Albert-Laszlo Barabasi: dark early papers at the lower right, later papers spreading upward." loading="lazy">
+        <figcaption><b>Fig. 8.</b> Albert-L&aacute;szl&oacute; Barab&aacute;si. His 1990s papers
+          (dark) sit in the physics area at the lower right. His later work (lighter) spreads into
+          network science in the middle and into biology and medicine at the top.</figcaption>
+      </figure>
+
+      <h2>9. The map holds the papers of 8,346 network scientists</h2>
+      <p>This is a map of the <em>people</em> of network science. It therefore also contains their
+        work outside network science. That work is part of what the field draws on.</p>
+      <figure>
+        <svg class="sk" viewBox="0 0 720 400" role="img" aria-label="Funnel: 128 milestone papers; papers citing at least 2 milestones; 8,346 active authors; all their papers; 668k papers with an abstract on the map.">
+          <defs><filter id="rough9" x="-2%" y="-2%" width="104%" height="104%" color-interpolation-filters="sRGB">
+            <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/>
+            <feDisplacementMap in="SourceGraphic" in2="n" scale="5" xChannelSelector="R" yChannelSelector="G" result="d"/>
+            <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" seed="3" result="g"/>
+            <feColorMatrix in="g" type="matrix" values="0.2 0 0 0 0.8  0.2 0 0 0 0.8  0.2 0 0 0 0.8  0 0 0 0 1" result="gg"/>
+            <feBlend in="d" in2="gg" mode="multiply" result="m"/>
+            <feColorMatrix in="d" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -0.7 -0.7 -0.7 0 2.0" result="mk"/>
+            <feComposite in="mk" in2="d" operator="in" result="mk2"/>
+            <feComposite in="m" in2="mk2" operator="in" result="gr"/>
+            <feMerge><feMergeNode in="d"/><feMergeNode in="gr"/></feMerge>
+          </filter></defs>
+          <g filter="url(#rough9)" stroke-linecap="round" stroke-linejoin="round" fill="none">
+            <path d="M60 20 L310 280 V306 M660 20 L410 280 V306" stroke="#000" stroke-width="2.8"/>
+            <g stroke="#D9D9D9" stroke-width="2" stroke-dasharray="2 7">
+              <line x1="140" y1="95" x2="580" y2="95"/><line x1="198" y1="155" x2="522" y2="155"/>
+              <line x1="252" y1="215" x2="468" y2="215"/>
+            </g>
+            <!-- asides' arrows -->
+            <path d="M548 186 Q 530 178 512 182" stroke="#6B6B6B" stroke-width="1.4"/>
+            <polyline points="520,177 512,182 520,187" stroke="#6B6B6B" stroke-width="1.4"/>
+            <path d="M178 262 Q 220 266 262 252" stroke="#6B6B6B" stroke-width="1.4"/>
+            <polyline points="253,251 262,252 256,259" stroke="#6B6B6B" stroke-width="1.4"/>
+            <!-- the papers that land on the map -->
+            <g fill="#B14434" stroke="none">
+              <circle cx="342" cy="300" r="4"/><circle cx="360" cy="294" r="4"/><circle cx="378" cy="301" r="4"/>
+              <circle cx="351" cy="286" r="4"/><circle cx="369" cy="284" r="4"/>
+            </g>
+          </g>
+          <text class="ink big" x="360" y="56"><tspan font-weight="700">128</tspan> milestone papers</text>
+          <text class="w" x="360" y="80">hand-curated</text>
+          <text class="ink big" x="360" y="130">papers citing &#8805; 2 milestones</text>
+          <text class="ink big" x="360" y="192"><tspan font-weight="700">8,346</tspan> active authors</text>
+          <text class="ink big" x="360" y="252">all their papers</text>
+          <text class="aside" x="556" y="170" text-anchor="start">&#8805; 2 papers</text>
+          <text class="aside" x="556" y="192" text-anchor="start">&#8805; 8 milestones</text>
+          <text class="aside" x="556" y="214" text-anchor="start">&#8805; 3 years</text>
+          <text class="aside" x="556" y="236" text-anchor="start">&#8805; 5 citing papers</text>
+          <text class="aside" x="172" y="268" text-anchor="end">homonyms removed</text>
+          <text class="hot huge" x="360" y="350"><tspan font-weight="700">668k</tspan> papers on the map</text>
+          <text class="w" x="360" y="378">with an abstract</text>
+        </svg>
+        <figcaption><b>Fig. 9.</b> From 128 milestone papers to the 668k papers on the map.</figcaption>
+      </figure>
+      <p>We started from 128 hand-picked milestone papers of network science. We collected the
+        papers that cite at least two of them. We kept the authors of those papers who look active
+        in the field: at least two such papers (each paper counted as a share among its authors),
+        citations to at least eight different milestones, activity in at least three different
+        years, and at least five papers in this citing set. We then took every publication of these
+        8,346 authors and dropped records that likely belong to someone else with the same name.
+        The map keeps the 668k papers that have an abstract.</p>
+      </section>
+
+      <h2>Caveats</h2>
+      <ul>
+        <li>Distances on the map are approximate. Two papers next to each other on the map are
+          not always neighbours in the full latent space, and the other way round.</li>
+        <li>Decoded text is written by a model. It is not a real paper and may be wrong.</li>
+        <li>Extrapolated points (negative weights) can produce broken or generic text.</li>
+        <li>Box means of large boxes are random samples of 128 papers. The same box can decode
+          slightly differently twice.</li>
+        <li>Region names come from averages. Big regions mix many topics, so their names can be
+          vague or odd.</li>
+        <li>Removing other people with the same name is imperfect. An author's papers can still
+          include someone else's, or miss some of their own.</li>
+        <li>Field colours are the primary Scopus ASJC field in the OpenAlex-based data. ASJC fields
+          describe venues, so a paper can carry its journal's field instead of its own.</li>
+      </ul>
+    </article>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+<script src="/static/config.js"></script>
+<script src="/static/jobs.js"></script>
+<script src="/static/model.js"></script>
+<script src="/static/package.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

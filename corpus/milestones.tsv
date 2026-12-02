@@ -1,0 +1,129 @@
+era	year	first_author	title
+prehistory	1953	Katz	A new status index derived from sociometric analysis
+prehistory	1960	Erdos	On the evolution of random graphs
+prehistory	1965	Price	Networks of scientific papers
+prehistory	1969	Travers	An experimental study of the small world problem
+prehistory	1973	Granovetter	The strength of weak ties
+prehistory	1976	Price	A general theory of bibliometric and other cumulative advantage processes
+prehistory	1977	Freeman	A set of measures of centrality based on betweenness
+prehistory	1978	Freeman	Centrality in social networks conceptual clarification
+prehistory	1978	Granovetter	Threshold models of collective behavior
+prehistory	1983	Holland	Stochastic blockmodels: first steps
+prehistory	1987	Bonacich	Power and centrality: a family of measures
+prehistory	1995	Molloy	A critical point for random graphs with a given degree sequence
+prehistory	2001	McPherson	Birds of a feather: homophily in social networks
+physics	1998	Watts	Collective dynamics of 'small-world' networks
+physics	1998	Pecora	Master stability functions for synchronized coupled systems
+physics	1999	Barabasi	Emergence of scaling in random networks
+physics	1999	Albert	Diameter of the World-Wide Web
+physics	2000	Albert	Error and attack tolerance of complex networks
+physics	2000	Jeong	The large-scale organization of metabolic networks
+physics	2000	Amaral	Classes of small-world networks
+physics	2000	Callaway	Network robustness and fragility: percolation on random graphs
+physics	2000	Cohen	Resilience of the Internet to random breakdowns
+physics	2000	Krapivsky	Connectivity of growing random networks
+physics	2001	Jeong	Lethality and centrality in protein networks
+physics	2001	Newman	Random graphs with arbitrary degree distributions and their applications
+physics	2001	Pastor-Satorras	Epidemic spreading in scale-free networks
+physics	2001	Newman	The structure of scientific collaboration networks
+physics	2001	Liljeros	The web of human sexual contacts
+physics	2001	Strogatz	Exploring complex networks
+physics	2001	Bianconi	Competition and multiscaling in evolving networks
+physics	2002	Albert	Statistical mechanics of complex networks
+physics	2002	Girvan	Community structure in social and biological networks
+physics	2002	Newman	Assortative mixing in networks
+physics	2002	Newman	Spread of epidemic disease on networks
+physics	2002	Milo	Network motifs: simple building blocks of complex networks
+physics	2002	Ravasz	Hierarchical organization of modularity in metabolic networks
+physics	2002	Maslov	Specificity and stability in topology of protein networks
+physics	2002	Dorogovtsev	Evolution of networks
+physics	2002	Watts	A simple model of global cascades on random networks
+physics	2003	Newman	The structure and function of complex networks
+physics	2004	Newman	Finding and evaluating community structure in networks
+physics	2004	Newman	Fast algorithm for detecting community structure in networks
+physics	2004	Clauset	Finding community structure in very large networks
+physics	2004	Barrat	The architecture of complex weighted networks
+physics	2004	Radicchi	Defining and identifying communities in networks
+physics	2005	Guimera	Functional cartography of complex metabolic networks
+physics	2005	Palla	Uncovering the overlapping community structure of complex networks in nature and society
+physics	2005	Song	Self-similarity of complex networks
+physics	2005	Barabasi	The origin of bursts and heavy tails in human dynamics
+physics	2005	Newman	Power laws, Pareto distributions and Zipf's law
+physics	2006	Newman	Modularity and community structure in networks
+physics	2006	Boccaletti	Complex networks: structure and dynamics
+physics	2006	Colizza	The role of the airline transportation network in the prediction and predictability of global epidemics
+physics	2007	Onnela	Structure and tie strengths in mobile communication networks
+physics	2008	Dorogovtsev	Critical phenomena in complex networks
+physics	2008	Arenas	Synchronization in complex networks
+physics	2008	Blondel	Fast unfolding of communities in large networks
+physics	2008	Rosvall	Maps of random walks on complex networks reveal community structure
+physics	2008	Lancichinetti	Benchmark graphs for testing community detection algorithms
+physics	2008	Clauset	Hierarchical structure and the prediction of missing links in networks
+physics	2008	Gonzalez	Understanding individual human mobility patterns
+physics	2009	Castellano	Statistical physics of social dynamics
+physics	2009	Clauset	Power-law distributions in empirical data
+physics	2009	Serrano	Extracting the multiscale backbone of complex weighted networks
+physics	2009	Barabasi	Scale-free networks: a decade and beyond
+physics	2010	Fortunato	Community detection in graphs
+physics	2010	Ahn	Link communities reveal multiscale complexity in networks
+physics	2010	Buldyrev	Catastrophic cascade of failures in interdependent networks
+physics	2010	Song	Limits of predictability in human mobility
+physics	2010	Krioukov	Hyperbolic geometry of complex networks
+physics	2010	Kitsak	Identification of influential spreaders in complex networks
+physics	2011	Karrer	Stochastic blockmodels and community structure in networks
+physics	2011	Decelle	Asymptotic analysis of the stochastic block model for modular networks and its algorithmic applications
+physics	2011	Liu	Controllability of complex networks
+physics	2011	Barthelemy	Spatial networks
+physics	2011	Lu	Link prediction in complex networks: a survey
+physics	2012	Holme	Temporal networks
+physics	2013	Brockmann	The hidden geometry of complex, network-driven contagion phenomena
+physics	2015	Pastor-Satorras	Epidemic processes in complex networks
+physics	2016	Gao	Universal resilience patterns in complex networks
+physics	2016	Fortunato	Community detection in networks: a user guide
+cs_data	1998	Brin	The anatomy of a large-scale hypertextual Web search engine
+cs_data	1999	Kleinberg	Authoritative sources in a hyperlinked environment
+cs_data	1999	Faloutsos	On power-law relationships of the Internet topology
+cs_data	2000	Kleinberg	Navigation in a small world
+cs_data	2003	Kempe	Maximizing the spread of influence through a social network
+cs_data	2005	Leskovec	Graphs over time: densification laws, shrinking diameters and possible explanations
+cs_data	2007	Liben-Nowell	The link-prediction problem for social networks
+cs_data	2014	Perozzi	DeepWalk: online learning of social representations
+cs_data	2016	Grover	node2vec: scalable feature learning for networks
+cs_data	2019	Traag	From Louvain to Leiden: guaranteeing well-connected communities
+social_bio	2007	Christakis	The spread of obesity in a large social network over 32 years
+social_bio	2010	Centola	The spread of behavior in an online social network experiment
+social_bio	2009	Eagle	Inferring friendship network structure by using mobile phone data
+social_bio	2007	Hidalgo	The product space conditions the development of nations
+social_bio	2004	Barabasi	Network biology: understanding the cell's functional organization
+social_bio	2007	Goh	The human disease network
+social_bio	2011	Barabasi	Network medicine: a network-based approach to human disease
+social_bio	2005	Sporns	The human connectome: a structural description of the human brain
+social_bio	2009	Bullmore	Complex brain networks: graph theoretical analysis of structural and functional systems
+social_bio	2010	Rubinov	Complex network measures of brain connectivity: uses and interpretations
+social_bio	2017	Bassett	Network neuroscience
+recent	2010	Mucha	Community structure in time-dependent, multiscale, and multiplex networks
+recent	2013	DeDomenico	Mathematical formulation of multilayer networks
+recent	2014	Kivela	Multilayer networks
+recent	2014	Boccaletti	The structure and dynamics of multilayer networks
+recent	2014	Peixoto	Hierarchical block structures and high-resolution model selection in large networks
+recent	2016	Benson	Higher-order organization of complex networks
+recent	2019	Iacopini	Simplicial models of social contagion
+recent	2019	Lambiotte	From networks to optimal higher-order models of complex systems
+recent	2020	Battiston	Networks beyond pairwise interactions: structure and dynamics
+recent	2013	Wang	Quantifying long-term scientific impact
+recent	2013	Uzzi	Atypical combinations and scientific impact
+recent	2018	Fortunato	Science of science
+sna	1971	Lorrain	Structural equivalence of individuals in social networks
+sna	1976	White	Social structure from multiple networks. I. Blockmodels of roles and positions
+sna	1981	Feld	The focused organization of social ties
+sna	1986	Frank	Markov graphs
+sna	1992	Burt	Structural holes: the social structure of competition
+sna	1994	Wasserman	Social network analysis: methods and applications
+sna	2003	Moody	Structural cohesion and embeddedness: a hierarchical concept of social groups
+sna	2004	Burt	Structural holes and good ideas
+sna	2005	Borgatti	Centrality and network flow
+sna	2006	Kossinets	Empirical analysis of an evolving social network
+sna	2007	Robins	An introduction to exponential random graph (p*) models for social networks
+sna	2009	Borgatti	Network analysis in the social sciences
+sna	2010	Snijders	Introduction to stochastic actor-based models for network dynamics
+sna	2010	Opsahl	Node centrality in weighted networks: generalizing degree and shortest paths

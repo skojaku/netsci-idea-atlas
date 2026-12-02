@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Idea Atlas</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Caveat:wght@500;600&display=swap">
+<link rel="stylesheet" href="static/helios.css">
+<!-- Helios (helios-web, helios-network; MIT, https://github.com/filipinascimento/helios-web) is vendored
+     under static/vendor/; the bare names below are what its ES modules import. -->
+<script type="importmap">
+{ "imports": {
+  "helios-network": "./static/vendor/helios-network/helios-network.js",
+  "helios-web": "./static/vendor/helios-web/helios-web.es.js"
+} }
+</script>
+<script src="static/config.js"></script>
+<script src="static/jobs.js"></script>
+<script src="static/model.js"></script>
+<script src="static/package.js"></script>
+<script type="module" src="static/helios-app.js"></script>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand"><span class="name">Idea Atlas</span><span class="field" id="field"></span></div>
+    <nav class="help-links"><button type="button" id="guide-open">how to use</button><button type="button" id="how-open">how it works</button></nav>
+  </header>
+  <div id="body">
+    <!-- left: the chat with the map, then the controls that are always there -->
+    <aside id="side">
+      <section id="talk">
+        <div id="talk-log"><div class="hello">Tell the map what to show, or ask about the papers.</div></div>
+        <form id="talk-form"><input id="talk-in" placeholder="e.g. compare epidemic with brain up to 2010" autocomplete="off"></form>
+        <p class="disclaimer">A proof of concept built on a tiny model (LFM3-1.7B) that can make up details. Take its answers with a grain of salt.</p>
+        <div id="pair-box">
+          <button type="button" id="pair-tag">Pair an agent</button>
+          <div id="pair-pop" hidden>
+            <p>Give this to an agent on your computer (Claude Code, Codex…). It starts a small helper (Python, nothing to
+              install) and then drives this page; you see everything it does.</p>
+            <code id="pair-copy"></code>
+            <div class="pair-row"><button type="button" id="pair-copy-btn">copy</button><button type="button" id="pair-stop">stop pairing</button></div>
+          </div>
+        </div>
+      </section>
+      <div id="bar">
+        <div class="ctl">
+          <span class="cl">up to <b id="year-l"></b></span>
+          <div class="cr"><button type="button" id="play" class="icon" title="Play the years" aria-label="Play">▶</button><input id="year-t" type="range" step="1"></div>
+        </div>
+        <div class="ctl">
+          <span class="cl">dots <b id="pts-l"></b></span>
+          <div class="cr"><input id="pts-t" type="range" min="0" max="1000" step="1"></div>
+        </div>
+        <div class="ctl wide">
+          <span class="cl">colour</span>
+          <div class="seg" id="colour" title="Colour the dots: one grey, by field or by year">
+            <button type="button" data-c="grey">grey</button><button type="button" data-c="field">field</button><button type="button" data-c="year">year</button>
+          </div>
+        </div>
+        <div class="ctl wide">
+          <button type="button" id="manual-open">compare two sets…</button>
+        </div>
+      </div>
+    </aside>
+    <main id="stage">
+      <div id="helios"></div>
+      <canvas id="overlay"></canvas>
+      <svg id="lasso" hidden><path d=""/><text></text></svg>
+      <div id="tip" hidden></div>
+      <!-- the filter: which papers the map is about now (set by hand or by the chat); comparisons by years stay inside it -->
+      <form id="search-form" class="filter" autocomplete="off">
+        <div class="f-h"><span class="f-l">Conditions</span>
+          <button type="button" id="filter-x" title="Take every condition out" hidden>clear all</button></div>
+        <div id="chain"></div>
+        <div id="chain-empty">all papers</div>
+        <div id="add-row" hidden>
+          <select id="scope" title="What to match">
+            <option value="words">Words</option>
+            <option value="titles">Title</option>
+            <option value="authors">Author</option>
+            <option value="years">Years</option>
+          </select>
+          <input id="search" placeholder="words, &quot;a phrase&quot;…">
+          <button type="button" id="add-x" title="Cancel" aria-label="Cancel">×</button>
+        </div>
+        <button type="button" id="add-cond">+ add a condition</button>
+        <div id="results" class="pop" hidden></div>
+      </form>
+      <div id="hint">Drag to pan · wheel to zoom · click a paper or an empty place · shift-drag to draw a loop · Esc closes</div>
+    </main>
+  </div>
+</div>
+
+<!-- the windows over the page (.veil): one is open at a time; [data-close], Esc or a click on the veil closes it -->
+<!-- how to use: shown on the first visit (until "don't show this again") and from the link under the name -->
+<div id="guide" class="veil" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="How to use">
+    <div class="m-head"><span class="m-title">How to use</span><button type="button" class="icon veil-x" data-close title="Close (Esc)" aria-label="Close">×</button></div>
+    <ul class="rows">
+      <li><div><b>Type a request in the chat box.</b> For example: <i>papers by Mark Newman</i>, or <i>compare epidemic with brain</i>.
+          The map shows the papers that match.</div>
+        <svg class="fig" viewBox="0 0 160 104" aria-hidden="true"><g class="d"><circle cx="117.9" cy="51.9" r="2.6"/><circle cx="82.7" cy="20.9" r="2.6"/><circle cx="38.4" cy="34.5" r="2.6"/><circle cx="48.1" cy="15.2" r="2.6"/><circle cx="88.7" cy="36.4" r="2.6" class="t2" style="--c: var(--hot)"/><circle cx="100.9" cy="19.3" r="2.6" class="t2" style="--c: var(--hot)"/><circle cx="80.2" cy="32.8" r="2.6"/><circle cx="30.4" cy="41.4" r="2.6"/><circle cx="88.0" cy="59.1" r="2.6"/><circle cx="125.0" cy="37.0" r="2.6"/><circle cx="115.5" cy="28.0" r="2.6" class="t2" style="--c: var(--hot)"/><circle cx="108.7" cy="36.2" r="2.6" class="t2" style="--c: var(--hot)"/><circle cx="83.2" cy="46.4" r="2.6"/><circle cx="63.3" cy="25.3" r="2.6"/><circle cx="137.4" cy="32.9" r="2.6"/><circle cx="70.7" cy="12.4" r="2.6"/><circle cx="64.4" cy="52.8" r="2.6"/><circle cx="122.2" cy="17.9" r="2.6"/><circle cx="91.7" cy="18.0" r="2.6"/><circle cx="101.4" cy="51.1" r="2.6" class="t2" style="--c: var(--hot)"/><circle cx="51.0" cy="46.2" r="2.6"/><circle cx="25.4" cy="32.8" r="2.6"/><circle cx="69.4" cy="34.3" r="2.6"/><circle cx="59.9" cy="40.7" r="2.6"/><circle cx="42.9" cy="25.7" r="2.6"/><circle cx="74.5" cy="53.1" r="2.6"/></g><text class="ty" x="24" y="90">epidemic</text><rect class="cover sl" x="22" y="77" width="100" height="17"/><rect x="14" y="74" width="132" height="23" rx="7"/></svg></li>
+      <li><div><b>Add conditions (top right) to show fewer papers.</b> A condition is a word, an author or a range of years.
+          The map keeps only the papers that match every condition.</div>
+        <svg class="fig" viewBox="0 0 160 104" aria-hidden="true"><g class="d"><circle cx="93.2" cy="40.8" r="2.6" class="o2"/><circle cx="64.0" cy="56.3" r="2.6" class="o2"/><circle cx="71.3" cy="21.0" r="2.6" class="o2"/><circle cx="40.2" cy="31.6" r="2.6"/><circle cx="25.0" cy="31.8" r="2.6" class="o3"/><circle cx="36.7" cy="43.8" r="2.6"/><circle cx="27.0" cy="63.1" r="2.6" class="o3"/><circle cx="44.6" cy="10.7" r="2.6" class="o3"/><circle cx="82.8" cy="42.3" r="2.6" class="o2"/><circle cx="21.7" cy="79.1" r="2.6" class="o3"/><circle cx="19.5" cy="46.9" r="2.6" class="o3"/><circle cx="52.6" cy="58.5" r="2.6"/><circle cx="44.6" cy="65.8" r="2.6" class="o3"/><circle cx="8.1" cy="49.3" r="2.6" class="o3"/><circle cx="82.8" cy="28.8" r="2.6" class="o2"/><circle cx="55.2" cy="14.8" r="2.6" class="o2"/><circle cx="69.2" cy="48.0" r="2.6" class="o2"/><circle cx="76.1" cy="35.2" r="2.6" class="o2"/><circle cx="13.6" cy="35.4" r="2.6" class="o3"/><circle cx="47.0" cy="23.1" r="2.6" class="o3"/><circle cx="56.4" cy="75.6" r="2.6" class="o2"/><circle cx="32.4" cy="25.8" r="2.6" class="o3"/><circle cx="51.7" cy="41.8" r="2.6"/><circle cx="58.0" cy="90.9" r="2.6" class="o2"/><circle cx="77.0" cy="70.8" r="2.6" class="o2"/><circle cx="65.2" cy="35.5" r="2.6" class="o2"/><circle cx="19.0" cy="68.6" r="2.6" class="o3"/><circle cx="78.0" cy="57.0" r="2.6" class="o2"/><circle cx="69.0" cy="82.4" r="2.6" class="o2"/><circle cx="89.3" cy="72.4" r="2.6" class="o2"/></g><g class="i2"><text x="112" y="33">1</text><path d="M121 28h30"/></g><g class="i3"><text x="112" y="57">2</text><path d="M121 52h22"/></g></svg></li>
+      <li><div><b>Hold Shift and drag to draw a loop around papers.</b> A window opens and describes the papers inside the loop.
+          You can ask questions about them in that window.</div>
+        <svg class="fig" viewBox="0 0 160 104" aria-hidden="true"><g class="d"><circle cx="65.0" cy="82.9" r="2.6"/><circle cx="33.3" cy="75.8" r="2.6"/><circle cx="52.3" cy="44.4" r="2.6" class="t2" style="--c: var(--hot)"/><circle cx="111.2" cy="55.2" r="2.6"/><circle cx="60.5" cy="72.3" r="2.6"/><circle cx="99.0" cy="51.2" r="2.6"/><circle cx="81.3" cy="27.2" r="2.6"/><circle cx="28.7" cy="22.7" r="2.6"/><circle cx="16.0" cy="46.8" r="2.6"/><circle cx="64.1" cy="19.8" r="2.6"/><circle cx="59.0" cy="59.0" r="2.6" class="t2" style="--c: var(--hot)"/><circle cx="52.1" cy="13.4" r="2.6"/><circle cx="23.8" cy="75.0" r="2.6"/><circle cx="12.9" cy="65.9" r="2.6"/><circle cx="74.2" cy="43.0" r="2.6"/><circle cx="78.5" cy="66.8" r="2.6"/><circle cx="41.3" cy="35.5" r="2.6" class="t2" style="--c: var(--hot)"/><circle cx="28.5" cy="50.8" r="2.6"/><circle cx="17.7" cy="31.8" r="2.6"/><circle cx="40.4" cy="15.2" r="2.6"/><circle cx="95.3" cy="19.2" r="2.6"/><circle cx="95.6" cy="34.1" r="2.6"/><circle cx="56.4" cy="33.2" r="2.6" class="t2" style="--c: var(--hot)"/><circle cx="103.0" cy="71.8" r="2.6"/><circle cx="44.3" cy="60.7" r="2.6" class="t2" style="--c: var(--hot)"/><circle cx="49.1" cy="87.4" r="2.6"/></g><path class="loop w1" pathLength="1" d="M26 46c2-22 44-26 49-4s-10 34-28 32-23-10-21-28z"/><g class="i2"><rect class="card" x="98" y="34" width="56" height="44" rx="5"/><path d="M106 46h40M106 56h40M106 66h24"/></g></svg></li>
+      <li><div><b>Colour the dots by field or by year.</b> <b>Compare two sets</b> colours the map by which set has more papers
+          in each area: blue for set A, yellow for set B.</div>
+        <svg class="fig" viewBox="0 0 160 104" aria-hidden="true"><g class="d"><circle cx="81.9" cy="65.4" r="3" class="t23" style="--c: #C44E52; --c2: #7C7B78"/><circle cx="59.4" cy="62.0" r="3" class="t23" style="--c: #4C72B0; --c2: var(--set-a)"/><circle cx="118.2" cy="62.8" r="3" class="t23" style="--c: #C44E52; --c2: var(--set-b)"/><circle cx="131.4" cy="33.5" r="3" class="t23" style="--c: #8172B3; --c2: var(--set-b)"/><circle cx="83.0" cy="32.3" r="3" class="t23" style="--c: #8172B3; --c2: #7C7B78"/><circle cx="46.2" cy="47.0" r="3" class="t23" style="--c: #DD8452; --c2: var(--set-a)"/><circle cx="94.1" cy="91.4" r="3" class="t23" style="--c: #C44E52; --c2: var(--set-b)"/><circle cx="108.2" cy="18.8" r="3" class="t23" style="--c: #8172B3; --c2: var(--set-b)"/><circle cx="60.8" cy="82.9" r="3" class="t23" style="--c: #4C72B0; --c2: var(--set-a)"/><circle cx="73.1" cy="13.4" r="3" class="t23" style="--c: #DD8452; --c2: #7C7B78"/><circle cx="94.2" cy="43.5" r="3" class="t23" style="--c: #8172B3; --c2: var(--set-b)"/><circle cx="37.4" cy="30.8" r="3" class="t23" style="--c: #DD8452; --c2: var(--set-a)"/><circle cx="122.0" cy="34.8" r="3" class="t23" style="--c: #8172B3; --c2: var(--set-b)"/><circle cx="124.9" cy="25.9" r="3" class="t23" style="--c: #8172B3; --c2: var(--set-b)"/><circle cx="37.6" cy="50.6" r="3" class="t23" style="--c: #DD8452; --c2: var(--set-a)"/><circle cx="99.3" cy="71.7" r="3" class="t23" style="--c: #C44E52; --c2: var(--set-b)"/><circle cx="130.0" cy="61.5" r="3" class="t23" style="--c: #C44E52; --c2: var(--set-b)"/><circle cx="70.8" cy="82.1" r="3" class="t23" style="--c: #4C72B0; --c2: #7C7B78"/><circle cx="109.2" cy="51.7" r="3" class="t23" style="--c: #8172B3; --c2: var(--set-b)"/><circle cx="56.7" cy="35.7" r="3" class="t23" style="--c: #DD8452; --c2: var(--set-a)"/><circle cx="44.8" cy="80.6" r="3" class="t23" style="--c: #4C72B0; --c2: var(--set-a)"/><circle cx="84.9" cy="19.2" r="3" class="t23" style="--c: #8172B3; --c2: #7C7B78"/><circle cx="83.0" cy="76.1" r="3" class="t23" style="--c: #C44E52; --c2: #7C7B78"/><circle cx="136.8" cy="44.2" r="3" class="t23" style="--c: #8172B3; --c2: var(--set-b)"/><circle cx="25.8" cy="73.8" r="3" class="t23" style="--c: #4C72B0; --c2: var(--set-a)"/><circle cx="72.2" cy="69.7" r="3" class="t23" style="--c: #4C72B0; --c2: #7C7B78"/><circle cx="76.9" cy="55.6" r="3" class="t23" style="--c: #4C72B0; --c2: #7C7B78"/><circle cx="122.7" cy="48.9" r="3" class="t23" style="--c: #8172B3; --c2: var(--set-b)"/><circle cx="68.7" cy="37.4" r="3" class="t23" style="--c: #DD8452; --c2: #7C7B78"/><circle cx="80.4" cy="93.9" r="3" class="t23" style="--c: #C44E52; --c2: #7C7B78"/><circle cx="114.5" cy="73.2" r="3" class="t23" style="--c: #C44E52; --c2: var(--set-b)"/><circle cx="102.7" cy="26.1" r="3" class="t23" style="--c: #8172B3; --c2: var(--set-b)"/><circle cx="89.4" cy="59.4" r="3" class="t23" style="--c: #C44E52; --c2: #7C7B78"/><circle cx="94.5" cy="16.9" r="3" class="t23" style="--c: #8172B3; --c2: var(--set-b)"/></g></svg></li>
+      <li><div><b>Pair an agent</b> (the button under the chat box) lets a coding agent on your computer, such as Claude Code,
+          control the map.</div>
+        <svg class="fig" viewBox="0 0 160 104" aria-hidden="true"><rect x="6" y="28" width="58" height="46" rx="5"/><path class="k" d="M14 42l6 5-6 5"/><path class="k w1" pathLength="1" d="M26 52h28"/><path class="i2" d="M70 51h14m-5-5l5 5-5 5"/><g class="d"><circle cx="103.5" cy="29.2" r="2.6" class="t3" style="--c: var(--hot)"/><circle cx="130.2" cy="16.6" r="2.6" class="t3" style="--c: var(--hot)"/><circle cx="120.2" cy="15.6" r="2.6" class="t3" style="--c: var(--hot)"/><circle cx="142.1" cy="56.7" r="2.6"/><circle cx="144.7" cy="41.3" r="2.6" class="t3" style="--c: var(--hot)"/><circle cx="130.2" cy="44.5" r="2.6" class="t3" style="--c: var(--hot)"/><circle cx="107.4" cy="55.6" r="2.6"/><circle cx="100.1" cy="44.2" r="2.6" class="t3" style="--c: var(--hot)"/><circle cx="116.7" cy="87.8" r="2.6"/><circle cx="123.2" cy="36.9" r="2.6" class="t3" style="--c: var(--hot)"/><circle cx="114.1" cy="42.9" r="2.6" class="t3" style="--c: var(--hot)"/><circle cx="125.5" cy="69.1" r="2.6"/><circle cx="130.2" cy="87.4" r="2.6"/><circle cx="111.3" cy="17.2" r="2.6" class="t3" style="--c: var(--hot)"/><circle cx="114.1" cy="63.9" r="2.6"/><circle cx="126.7" cy="59.7" r="2.6"/></g></svg></li>
+    </ul>
+    <div class="veil-foot"><label><input type="checkbox" id="guide-never"> Don't show this again</label>
+      <button type="button" class="veil-go" data-close>Start</button></div>
+  </div>
+</div>
+<!-- how it works: four statements in plain words; the paper and the project page at the end -->
+<div id="how" class="veil" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="How it works">
+    <div class="m-head"><span class="m-title">How it works</span><button type="button" class="icon veil-x" data-close title="Close (Esc)" aria-label="Close">×</button></div>
+    <ul class="rows">
+      <li><div><b>Each dot on this map is an LLM.</b> We turned each paper into the weights of an LLM. One paper gives
+          one set of weights, and one dot.</div>
+        <svg class="fig" viewBox="0 0 160 104" aria-hidden="true"><path d="M10 28h18l9 9v38H10zM28 28v9h9"/><path d="M15 46h16M15 54h16M15 62h10"/><g class="i1"><path d="M43 50h11m-4-4l4 4-4 4"/><rect x="62" y="34" width="8" height="8" rx="1.5" class="wk"/><rect x="62" y="45" width="8" height="8" rx="1.5" class="wl"/><rect x="62" y="56" width="8" height="8" rx="1.5" class="wl"/><rect x="73" y="34" width="8" height="8" rx="1.5" class="wl"/><rect x="73" y="45" width="8" height="8" rx="1.5" class="wk"/><rect x="73" y="56" width="8" height="8" rx="1.5" class="wl"/><rect x="84" y="34" width="8" height="8" rx="1.5" class="wl"/><rect x="84" y="45" width="8" height="8" rx="1.5" class="wl"/><rect x="84" y="56" width="8" height="8" rx="1.5" class="wk"/></g><g class="i2"><path d="M101 50h11m-4-4l4 4-4 4"/><circle class="d" cx="130" cy="50" r="7"/></g><text class="lb" x="24" y="94">paper</text><text class="lb i1" x="78" y="94">weights</text><text class="lb i2" x="130" y="94">dot</text></svg></li>
+      <li><div><b>The LLM does not see the paper.</b> The text of the paper is not given to the LLM. The LLM answers
+          only from its weights. So it can give wrong titles, names and numbers. Check them against the papers.</div>
+        <svg class="fig" viewBox="0 0 160 104" aria-hidden="true"><path d="M10 6h13l7 7v25H10zM23 6v7h7"/><path d="M14 20h12M14 26h12M14 32h7"/><path class="bad i1" d="M4 40L36 4"/><rect x="56" y="42" width="48" height="48" rx="6"/><rect x="64" y="50" width="8" height="8" rx="1.5" class="wk"/><rect x="64" y="61" width="8" height="8" rx="1.5" class="wl"/><rect x="64" y="72" width="8" height="8" rx="1.5" class="wl"/><rect x="75" y="50" width="8" height="8" rx="1.5" class="wl"/><rect x="75" y="61" width="8" height="8" rx="1.5" class="wk"/><rect x="75" y="72" width="8" height="8" rx="1.5" class="wl"/><rect x="86" y="50" width="8" height="8" rx="1.5" class="wl"/><rect x="86" y="61" width="8" height="8" rx="1.5" class="wl"/><rect x="86" y="72" width="8" height="8" rx="1.5" class="wk"/><text class="lb" x="80" y="36">LLM</text><g class="i2"><text class="lb" x="28" y="60">question</text><path d="M12 68h38m-4-4l4 4-4 4"/></g><g class="i3"><path d="M109 66h11m-4-4l4 4-4 4"/><path d="M127 58h26M127 66h26M127 74h16"/><text class="lb" x="140" y="94">answer</text></g></svg></li>
+      <li><div><b>Papers on the same topic are near each other.</b> The map puts two papers close together when their
+          weights are almost the same.</div>
+        <svg class="fig" viewBox="0 0 160 104" aria-hidden="true"><circle cx="48.9" cy="20.3" r="3" class="d mv" style="--dx: -5.0px; --dy: 68.7px"/><circle cx="33.8" cy="36.9" r="3" class="d mv" style="--dx: -3.1px; --dy: 31.5px"/><circle cx="60.3" cy="36.0" r="3" class="d mv" style="--dx: -35.1px; --dy: -4.2px"/><circle cx="31.7" cy="47.3" r="3" class="d mv" style="--dx: 114.2px; --dy: -18.5px"/><circle cx="41.5" cy="52.0" r="3" class="d mv" style="--dx: 57.2px; --dy: -3.3px"/><circle cx="49.2" cy="48.5" r="3" class="d mv" style="--dx: 24.6px; --dy: 3.1px"/><circle cx="58.9" cy="44.9" r="3" class="d mv" style="--dx: -19.5px; --dy: 33.5px"/><circle cx="51.4" cy="40.4" r="3" class="d mv" style="--dx: -25.6px; --dy: -9.7px"/><circle cx="36.9" cy="28.7" r="3" class="d mv" style="--dx: -20.3px; --dy: 4.6px"/><circle cx="110.5" cy="74.3" r="3" class="dk mv" style="--dx: -42.7px; --dy: 9.9px"/><circle cx="110.9" cy="64.1" r="3" class="dk mv" style="--dx: -46.9px; --dy: -43.0px"/><circle cx="102.2" cy="65.6" r="3" class="dk mv" style="--dx: -54.1px; --dy: 25.7px"/><circle cx="127.3" cy="72.6" r="3" class="dk mv" style="--dx: -105.0px; --dy: -11.0px"/><circle cx="119.5" cy="70.3" r="3" class="dk mv" style="--dx: -55.7px; --dy: -5.4px"/><circle cx="97.8" cy="75.5" r="3" class="dk mv" style="--dx: -39.1px; --dy: -8.2px"/><circle cx="100.4" cy="55.4" r="3" class="dk mv" style="--dx: -20.7px; --dy: 8.6px"/><circle cx="120.8" cy="60.5" r="3" class="dk mv" style="--dx: 12.2px; --dy: -2.0px"/><circle cx="107.5" cy="83.2" r="3" class="dk mv" style="--dx: -74.7px; --dy: -66.1px"/></svg></li>
+      <li><div><b>Click any place on the map, even an empty one.</b> The app computes the weights for that place from
+          the papers around it and builds an LLM with them. This LLM answers your question. It runs in your browser.</div>
+        <svg class="fig" viewBox="0 0 160 104" aria-hidden="true"><path class="w2" pathLength="1" d="M22 40L56 58"/><path class="w2" pathLength="1" d="M40 84L56 58"/><path class="w2" pathLength="1" d="M84 88L56 58"/><path class="w2" pathLength="1" d="M88 44L56 58"/><path class="w2" pathLength="1" d="M50 24L56 58"/><g class="d"><circle cx="22" cy="40" r="3"/><circle cx="40" cy="84" r="3"/><circle cx="84" cy="88" r="3"/><circle cx="88" cy="44" r="3"/><circle cx="50" cy="24" r="3"/></g><circle class="k card i1" cx="56" cy="58" r="6"/><g class="i3"><path class="card" d="M100 10h52v34h-34l-10 10v-10h-8z"/><path d="M108 21h36M108 31h24"/></g></svg></li>
+    </ul>
+    <div class="veil-foot"><span>More: <a href="https://arxiv.org/abs/2609.38374" target="_blank" rel="noopener">the paper (arXiv)</a> ·
+      <a href="https://skojaku.github.io/doc2lora-embedding/" target="_blank" rel="noopener">the project page</a></span></div>
+  </div>
+</div>
+<!-- compare two sets by hand -->
+<div id="manual" class="veil" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Compare">
+    <div class="m-head"><span class="m-title">Compare two sets of papers</span><button type="button" class="icon veil-x" data-close title="Close (Esc)" aria-label="Close">×</button></div>
+    <section id="cmp">
+      <p class="caption">Type a topic for A and another for B (or leave B empty: all papers). The map shows where
+        each one's papers concentrate.</p>
+      <div class="set" data-s="A">
+        <span class="sw a"></span><input class="q" placeholder="a topic, e.g. epidemic">
+        <select class="kind" title="What the words match"></select>
+      </div>
+      <div class="vs">vs</div>
+      <div class="set" data-s="B">
+        <span class="sw b"></span><input class="q" placeholder="another topic, or empty = all papers">
+        <select class="kind" title="What the words match"></select>
+      </div>
+      <div class="cmp-row">
+        <button type="button" id="cmp-go">Compare</button>
+        <button type="button" id="cmp-swap" title="Swap A and B">⇅</button>
+        <button type="button" id="cmp-off">Clear</button>
+      </div>
+      <div id="cmp-msg"></div>
+      <div class="presets caption">Try: <span id="cmp-presets"></span></div>
+    </section>
+  </div>
+</div>
+
+<!-- panel contents; moved into Helios panels at start -->
+<div id="tpl" hidden>
+  <section id="insp" class="float">
+    <div class="insp-head">
+      <span class="badge" id="insp-badge"></span>
+      <div class="insp-title" id="insp-title"></div>
+      <button type="button" class="icon" id="insp-x" title="Close (Esc)" aria-label="Close">×</button>
+    </div>
+    <div class="chips" id="chips"></div>
+    <form id="custom-form" hidden><input id="custom-prompt" placeholder="Your own prompt, then Enter…"></form>
+    <div id="out" class="out"></div>
+    <div id="warn" class="warnline" hidden></div>
+    <details id="mix" hidden><summary></summary><ol id="mix-list"></ol></details>
+    <details id="abs" hidden open><summary>Abstract</summary><div id="abs-text"></div></details>
+    <div id="chat-log"></div>
+    <form id="chat-form"><input id="chat-in" placeholder="Ask the model about this…"><button>Ask</button></form>
+    <p class="disclaimer">A proof of concept built on a tiny model (LFM3-1.7B) that can make up details. Take its answers with a grain of salt.</p>
+  </section>
+</div>
+</body>
+</html>
