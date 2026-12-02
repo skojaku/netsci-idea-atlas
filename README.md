@@ -21,7 +21,7 @@ It's born out of my curiosity. How do people select topics over time, and how do
 
 Mapping science has a long history, and many maps of the scientific landscape already exist. These maps help us understand the current state of research. I want to use them for something more: generating new ideas. To do that, I want to converse with the map, such as asking questions and exploring the gaps and boundaries between fields to discover what ideas might come next.  
 
-That's why we created [Doc2LoRA Embedding](https://skojaku.github.io/doc2lora-embedding/). Roughly speaking, the tool bakes a document into an LLM's weights so that an LLM without the doc can speak about the document as if the document were given. We take the LLM's weights and flatten them into a vector.  This conversation---from an LLM to a vector---is bijective so that we can build an LLM from any vector in this space. For example, 
+That's why we created [Doc2LoRA Embedding](https://skojaku.github.io/doc2lora-embedding/). Roughly speaking, the tool bakes a document into an LLM's weights so that an LLM without the doc can speak about the document as if the document were given. We take the LLM's weights and flatten them into a vector.  This conversion---from an LLM to a vector---is bijective so that we can build an LLM from any vector in this space. For example, 
 
 - Take a cluster of papers. Compute its center and populate an LLM. We can ask what the cluster of papers is about, such as keywords, research questions, problem domains, etc. 
  - Take two papers A and B. We can take a midpoint, populate an LLM, and have it discuss an idea that mixes two ideas from papers A and B. 
