@@ -411,3 +411,7 @@ body .helios-quick-controls[data-theme="light"] { --helios-quick-accent: var(--t
 #tips #tip.on { opacity: 1; }
 #tips #tip:hover { border-color: var(--tan); color: var(--ui-dark); }
 #tips #tip b { font-weight: 700; color: var(--ui-dark); }
+
+#gh-link { display: inline-flex; align-items: center; padding: 4px 0 0; color: var(--ui); }
+#gh-link:hover { color: var(--ui-dark); }
+.help-links { align-items: center; }
