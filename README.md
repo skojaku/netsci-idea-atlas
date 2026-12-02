@@ -1,6 +1,7 @@
 # Idea Atlas: Network Science
 
-![ss](ss)
+<img width="1708" height="911" alt="Screenshot 2026-12-01 at 10 59 37 PM" src="https://github.com/user-attachments/assets/1a110034-826d-4aa7-86cc-1e131ad90f5a" />
+
 
 This is an interactive  **conversational map** of more than 668k papers from people working in Network Science. Each dot in this map is an LLM with a paper baked into its parameters. You can build an LLM from any point on this map, even if there is no paper there, and talk with it to understand what the idea is about (hence conversational). The LLM  runs in your browser on the fly, so that the data stays local. 
 
