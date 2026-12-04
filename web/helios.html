@@ -116,6 +116,11 @@
         </div>
         <div class="sax-row"><button type="submit" id="sax-go">move the papers</button><button type="button" id="sax-reset" disabled>back to the map</button></div>
         <div id="sax-out"></div>
+        <div class="sax-data">
+          <span class="f-l">Or let the data propose axes</span>
+          <div class="sax-row"><button type="button" id="sax-pca" title="The main directions along which the papers differ (principal component analysis)">PCA</button><button type="button" id="sax-fa" title="The same space rotated by varimax so that each direction is easier to name">Factor analysis</button></div>
+          <div id="sax-data-out"></div>
+        </div>
       </form>
       <div id="sax-lab" hidden><span class="l"></span><span class="r"></span><span class="t"></span><span class="b"></span></div>
       <div id="hint">Drag to pan · wheel to zoom · click a paper or an empty place · shift-drag to draw a loop · Esc closes</div>

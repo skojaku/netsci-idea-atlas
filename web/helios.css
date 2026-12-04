@@ -442,3 +442,9 @@ body .helios-quick-controls[data-theme="light"] { --helios-quick-accent: var(--t
 #sax-out summary { cursor: pointer; color: var(--ui); }
 #sax-out summary:hover { color: var(--ui-dark); }
 #sax-out .sax-d { padding: 4px 0 2px 12px; }
+#sax .sax-data { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--tan-pale); }
+#sax-data-out { margin-top: 6px; font-size: 12px; }
+#sax-data-out details { margin-top: 6px; }
+#sax-data-out summary { cursor: pointer; color: var(--ui); }
+#sax-data-out .sax-d { padding: 4px 0 2px 12px; }
+#sax-data-out .note { margin-top: 8px; color: var(--ui); font-style: italic; }

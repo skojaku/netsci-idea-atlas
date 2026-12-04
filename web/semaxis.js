@@ -122,6 +122,12 @@ window.SemAxis = (() => {
   // {pos, neg} (texts or papers), or {component: j} (the data's own j-th principal direction) -> the axis
   async function axis(def) {
     const F = await load();
+    if (def && def.factor != null) {
+      const m = +def.m || 8, j = +def.factor, R = (await rotation(m)).R;
+      if (!(j >= 1 && j <= m)) throw new Error(`factor: 1 to ${m}`);
+      const ak = new Float32Array(F.K); for (let c = 0; c < m; c++) ak[c] = R[c * m + (j - 1)];
+      return { factor: j, pos: [`factor ${j} +`], neg: [`factor ${j} -`], ak, an: 1, base: 0, poleScores: [], inBasis: 1 };
+    }
     if (def && def.component != null) {
       const j = +def.component;
       if (!(j >= 1 && j <= F.K)) throw new Error(`component: 1 to ${F.K}`);
@@ -332,6 +338,75 @@ window.SemAxis = (() => {
     return out;
   }
 
+  // factors: the first m principal directions rotated by varimax (Kaiser 1958) so that each rotated direction loads
+  // on few of the 8192 embedding dimensions: the same m-dimensional space as the components, cut into directions
+  // that are often easier to name. Loadings L = W_m sqrt(lambda) (8192 x m), lambda: the papers' variance along each
+  // component (a sample); R (m x m) orthogonal, cached per m.
+  const rotations = new Map();
+  async function rotation(m) {
+    if (!rotations.has(m)) rotations.set(m, (async () => {
+      const F = await load();
+      if (!(m >= 2 && m <= Math.min(30, F.K))) throw new Error(`m: 2 to ${Math.min(30, F.K)}`);
+      const smp = sample(Array.from({ length: F.N }, (_, i) => i).filter((i) => F.norm[i]), 30000);
+      const lam = new Float64Array(m), mu = new Float64Array(m);
+      for (const i of smp) for (let c = 0; c < m; c++) { const z = F.codes[i * F.K + c] * F.scale[i]; mu[c] += z; lam[c] += z * z; }
+      for (let c = 0; c < m; c++) { mu[c] /= smp.length; lam[c] = lam[c] / smp.length - mu[c] ** 2; }
+      const D = F.D, L = new Float64Array(D * m);
+      for (let d = 0; d < D; d++) for (let c = 0; c < m; c++) L[d * m + c] = F.W[d * F.K + c] * Math.sqrt(lam[c]);
+      // varimax: R <- U V^T of the SVD of L^T (LR^3 - LR diag(sum LR^2)/D); the SVD of the small m x m matrix by Jacobi
+      let R = new Float64Array(m * m); for (let c = 0; c < m; c++) R[c * m + c] = 1;
+      let prev = 0;
+      for (let it = 0; it < 200; it++) {
+        const LR = new Float64Array(D * m);
+        for (let d = 0; d < D; d++) for (let a = 0; a < m; a++) { let t = 0; for (let c = 0; c < m; c++) t += L[d * m + c] * R[c * m + a]; LR[d * m + a] = t; }
+        const col = new Float64Array(m); for (let d = 0; d < D; d++) for (let a = 0; a < m; a++) col[a] += LR[d * m + a] ** 2;
+        const B = new Float64Array(m * m);
+        for (let d = 0; d < D; d++) for (let a = 0; a < m; a++) { const x = LR[d * m + a], g = x * x * x - (x * col[a]) / D; for (let c = 0; c < m; c++) B[c * m + a] += L[d * m + c] * g; }
+        const { U, V, S } = svdSmall(B, m);
+        R = new Float64Array(m * m); for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) { let t = 0; for (let k = 0; k < m; k++) t += U[i * m + k] * V[j * m + k]; R[i * m + j] = t; }
+        const obj = S.reduce((x, y) => x + y, 0);
+        if (Math.abs(obj - prev) < 1e-7 * Math.abs(obj)) break;
+        prev = obj;
+      }
+      return { R, lam };
+    })());
+    const p = rotations.get(m); p.catch(() => rotations.delete(m));
+    return p;
+  }
+  // SVD of a small square matrix (one-sided Jacobi): A = U diag(S) V^T
+  function svdSmall(A, m) {
+    const U = Float64Array.from(A), V = new Float64Array(m * m); for (let i = 0; i < m; i++) V[i * m + i] = 1;
+    for (let sweep = 0; sweep < 60; sweep++) {
+      let off = 0;
+      for (let p = 0; p < m - 1; p++) for (let q = p + 1; q < m; q++) {
+        let a = 0, b = 0, c = 0;
+        for (let i = 0; i < m; i++) { const x = U[i * m + p], y = U[i * m + q]; a += x * x; b += y * y; c += x * y; }
+        if (Math.abs(c) < 1e-15 * Math.sqrt(a * b)) continue;
+        off = Math.max(off, Math.abs(c) / Math.sqrt(a * b));
+        const z = (b - a) / (2 * c), t = Math.sign(z || 1) / (Math.abs(z) + Math.sqrt(1 + z * z)), cs = 1 / Math.sqrt(1 + t * t), sn = cs * t;
+        for (let i = 0; i < m; i++) {
+          const x = U[i * m + p], y = U[i * m + q]; U[i * m + p] = cs * x - sn * y; U[i * m + q] = sn * x + cs * y;
+          const v = V[i * m + p], w = V[i * m + q]; V[i * m + p] = cs * v - sn * w; V[i * m + q] = sn * v + cs * w;
+        }
+      }
+      if (off < 1e-12) break;
+    }
+    const S = new Float64Array(m);
+    for (let j = 0; j < m; j++) { let t = 0; for (let i = 0; i < m; i++) t += U[i * m + j] ** 2; S[j] = Math.sqrt(t); for (let i = 0; i < m; i++) U[i * m + j] /= S[j] || 1; }
+    return { U, V, S };
+  }
+  async function factors({ m = 8, k = 5, ids = null, labels = null } = {}) {
+    const F = await load();
+    const sel = ids && ids.length ? ids : Array.from({ length: F.N }, (_, i) => i), smp = sample(sel, 30000), out = [];
+    await rotation(m);
+    for (let j = 1; j <= m; j++) {
+      const ax = await axis({ factor: j, m }), v = await scores(ax), e = ends(v, sel, 4 * k);
+      out.push({ factor: j, explained: r4(explained(F, ax.ak, smp)), top: await uniqueBriefs(e.top, v, k), bottom: await uniqueBriefs(e.bottom, v, k), fields: byField(v, sel, labels) });
+    }
+    out.sort((a, b) => b.explained - a.explained);
+    return out;
+  }
+
   // the data's own axes: the first m principal directions of the papers' embeddings, each with the papers and fields
   // at both ends (to name it) and its share of the variance
   async function components({ m = 5, k = 5, ids = null, labels = null } = {}) {
@@ -344,5 +419,5 @@ window.SemAxis = (() => {
     return out;
   }
 
-  return { load, embed, axis, scores, report, components, baseline, stats, get loaded() { return !!file; } };
+  return { load, embed, axis, scores, report, components, factors, baseline, stats, get loaded() { return !!file; } };
 })();

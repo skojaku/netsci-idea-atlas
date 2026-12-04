@@ -16,6 +16,10 @@ The map already knows what its clusters are about; ask it before you guess.
 
 1. **`components`** `{m: 5}`: the main directions along which the papers differ, with the papers and fields at both
    ends. This is the data's own answer to "what are the axes here?"; begin with it rather than with axes you invent.
+   **`factors`** `{m: 8}` is the factor-analysis view of the same space: the components rotated by varimax so that
+   each direction is easier to name. Both run in the browser on the papers' stored summary (256 numbers each,
+   already loaded): there is nothing to download. The variance spectrum is flat (the first component holds about
+   4%), so do not present two or three components as *the* structure of the field.
 2. **`describe`**: what a group of papers is about. The page's small model reads the mean of the papers' embeddings
    and writes a topic, as it does when the user draws a loop (shift-drag, the lasso). Use it on the ends of a
    component (`{of: [idx of its top papers]}`), on a cluster you framed (`{of: "f1"}`), on the user's loop
@@ -92,6 +96,7 @@ curl -s localhost:8790/cmd -d '{"cmd": "say", "args": "Masuda moved from epidemi
 | `semaxis_reset` | | the papers back to the map's own layout |
 | `annotate` | `{of | auto, as, color}` | frame clusters and label them with what the small model says they are about |
 | `describe` | `{of, as, k}` | what a group of papers is about (the lasso's topic): papers, a frame, the user's loop or a point |
+| `factors` | `{m, k}` | factor analysis: the first m components rotated by varimax, easier to name; `semaxis {x: {factor: j, m}}` |
 | `components` | `{m, k}` | the data's own axes (principal directions), with the papers and fields at both ends |
 | `frame` | `{of, label, color, fit, dashed, id}` | draw a frame with a label: around papers (where they concentrate), a box in map coordinates, or a box on the screen |
 | `label` | `{text, at, color, size, id}` | write a label at a point: map coordinates, a screen point, a paper, a frame, or papers (their median) |
