@@ -380,9 +380,11 @@ function drawOverlay() {
     target.poly.forEach(([x, y], k) => { const [a, b] = mapToScreen(x, y, M); if (k) ctx.lineTo(a, b); else ctx.moveTo(a, b); });
     ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
   }
+  if (ann.length) drawAnnotations(M, r);
 }
 let showRegions = true;
 let sax = null;      // {x, y, report} while the papers sit on semantic axes (below)
+let ann = [], layoutVer = 0;   // the agent's marks on the map (frames, labels, arrows; below); layoutVer: the papers moved
 const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { drawOverlay(); placeInsp(); }); };
 helios.on(EVENTS.CAMERA_MOVE, redraw);
 helios.on(EVENTS.RESIZE, redraw);
@@ -1905,7 +1907,7 @@ function moveTo(NX, NY, ms = 900) {
     const frame = () => {
       const t = Math.min(1, (performance.now() - t0) / ms), e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
       for (let i = 0; i < N; i++) { GX[i] = X0[i] + (NX[i] - X0[i]) * e; GY[i] = Y0[i] + (NY[i] - Y0[i]) * e; }
-      writePositions(); redraw();
+      layoutVer++; writePositions(); redraw();
       if (t < 1) { saxAnim = requestAnimationFrame(frame); return; }
       P.rebuildGrid(); res();
     };
@@ -1986,6 +1988,176 @@ async function semaxisReset() {
   };
 }
 
+// ------------------------------------------------------------------ marks on the map: frames, labels, arrows
+// Drawn by agents (window.atlas.tools, the pairing relay) and kept until erased. Where a mark stands is given in map
+// coordinates, on the screen (px from the map's top-left corner; converted once), by papers (the mark follows them
+// when they move, e.g. onto semantic axes) or by another mark.
+const ANN_COL = { red: "#B14434", blue: "#123570", green: "#3D7A4A", orange: "#C77A1E", purple: "#6B4C9A", brown: INK, grey: "#8A8178", black: "#2B2623" };
+const annColor = (c) => ANN_COL[String(c || "red").toLowerCase()] || (/^#[0-9a-f]{3,8}$/i.test(c || "") ? c : ANN_COL.red);
+let annSeq = 0;
+function quantile(v, q) { return v[Math.min(v.length - 1, Math.max(0, Math.round(q * (v.length - 1))))]; }
+function boxOfIds(ids, trim) {                 // the box holding the papers, without the `trim` share at each edge
+  const step = Math.max(1, Math.ceil(ids.length / 20000)), xs = [], ys = [];
+  for (let k = 0; k < ids.length; k += step) { xs.push(GX[ids[k]]); ys.push(GY[ids[k]]); }
+  xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+  const x0 = quantile(xs, trim), x1 = quantile(xs, 1 - trim), y0 = quantile(ys, trim), y1 = quantile(ys, 1 - trim);
+  const pad = 0.01 * ext;
+  return [x0 - pad, x1 + pad, y0 - pad, y1 + pad];
+}
+// where most of the papers are: a 48 x 48 histogram (smoothed), the cell with the most papers, and the cells
+// around it holding at least `level` of that peak, connected to it; the frame is their bounding box
+function coreBox(ids, level) {
+  const step = Math.max(1, Math.ceil(ids.length / 50000)), xs = [], ys = [];
+  for (let k = 0; k < ids.length; k += step) { xs.push(GX[ids[k]]); ys.push(GY[ids[k]]); }
+  const sx = xs.slice().sort((a, b) => a - b), sy = ys.slice().sort((a, b) => a - b);
+  const x0 = quantile(sx, 0.01), x1 = quantile(sx, 0.99), y0 = quantile(sy, 0.01), y1 = quantile(sy, 0.99);
+  const G = 48, w = (x1 - x0) / G || 1e-9, h = (y1 - y0) / G || 1e-9, c = new Float32Array(G * G), sm = new Float32Array(G * G);
+  for (let k = 0; k < xs.length; k++) {
+    const i = Math.floor((xs[k] - x0) / w), j = Math.floor((ys[k] - y0) / h);
+    if (i >= 0 && i < G && j >= 0 && j < G) c[j * G + i]++;
+  }
+  // smoothing relative to the papers' own density: the share of all papers per cell, not the counts
+  // (a set spread over the whole map has no core: its frame is then most of the map, which is the truth)
+  let peak = 0, at = 0;
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+    let v = 0;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii >= 0 && ii < G && jj >= 0 && jj < G) v += c[jj * G + ii] * (a || b ? 0.5 : 1); }
+    sm[j * G + i] = v; if (v > peak) { peak = v; at = j * G + i; }
+  }
+  const seen = new Uint8Array(G * G), stack = [at]; seen[at] = 1;
+  let i0 = G, i1 = -1, j0 = G, j1 = -1;
+  while (stack.length) {
+    const q = stack.pop(), i = q % G, j = (q - i) / G;
+    i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j);
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ii = i + a, jj = j + b, r = jj * G + ii;
+      if (ii >= 0 && ii < G && jj >= 0 && jj < G && !seen[r] && sm[r] >= level * peak) { seen[r] = 1; stack.push(r); }
+    }
+  }
+  return [x0 + i0 * w, x0 + (i1 + 1) * w, y0 + j0 * h, y0 + (j1 + 1) * h];
+}
+function annBox(o) {                            // frame -> [x0, x1, y0, y1] in map coordinates, now
+  if (o.box) return o.box;
+  if (o._ver !== layoutVer) { o._bb = o.fit === "all" ? boxOfIds(o.ids, o.trim) : coreBox(o.ids, o.level); o._ver = layoutVer; }
+  return o._bb;
+}
+function annPoint(p) {                          // anchor -> [x, y] in map coordinates, now
+  if (p.xy) return p.xy;
+  if (p.paper != null) return [GX[p.paper], GY[p.paper]];
+  if (p.frame) {
+    const f = ann.find((o) => o.id === p.frame);
+    if (!f) return null;
+    const [x0, x1, y0, y1] = annBox(f);
+    return [(x0 + x1) / 2, (y0 + y1) / 2];
+  }
+  if (p.ids) {                                  // the papers' median point
+    if (p._ver !== layoutVer) {
+      const step = Math.max(1, Math.ceil(p.ids.length / 20000)), xs = [], ys = [];
+      for (let k = 0; k < p.ids.length; k += step) { xs.push(GX[p.ids[k]]); ys.push(GY[p.ids[k]]); }
+      xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+      p._xy = [quantile(xs, 0.5), quantile(ys, 0.5)]; p._ver = layoutVer;
+    }
+    return p._xy;
+  }
+  return null;
+}
+function haloText(t, a, b, col, font, align = "left") {
+  ctx.font = font; ctx.textAlign = align; ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round";
+  ctx.lineWidth = 5; ctx.strokeStyle = "rgba(253,251,247,.92)"; ctx.strokeText(t, a, b);
+  ctx.fillStyle = col; ctx.fillText(t, a, b);
+}
+function drawAnnotations(M, r) {
+  for (const o of ann) {
+    const col = annColor(o.color);
+    if (o.kind === "frame") {
+      const [x0, x1, y0, y1] = annBox(o), [l, t] = mapToScreen(x0, y1, M), [rr, bb] = mapToScreen(x1, y0, M);
+      const L = Math.min(l, rr), T = Math.min(t, bb), W = Math.abs(rr - l), H = Math.abs(bb - t);
+      ctx.save();
+      ctx.globalAlpha = 0.07; ctx.fillStyle = col; ctx.fillRect(L, T, W, H); ctx.globalAlpha = 1;
+      ctx.strokeStyle = col; ctx.lineWidth = 2; if (o.dashed) ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(L, T, W, H, 6) : ctx.rect(L, T, W, H); ctx.stroke();
+      ctx.restore();
+      if (o.label) haloText(o.label, L + 4, T - 6, col, `italic 600 14px ${SERIF}`);
+    } else if (o.kind === "label") {
+      const q = annPoint(o.at); if (!q) continue;
+      const [a, b] = mapToScreen(q[0], q[1], M);
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(a, b, 3, 0, 2 * Math.PI); ctx.fill();
+      haloText(o.text, a + 7, b - 5, col, `600 ${o.size || 15}px ${SERIF}`);
+    } else if (o.kind === "arrow") {
+      const p = annPoint(o.from), q = annPoint(o.to); if (!p || !q) continue;
+      let [a, b] = mapToScreen(p[0], p[1], M), [c, d] = mapToScreen(q[0], q[1], M);
+      const len = Math.hypot(c - a, d - b) || 1, ux = (c - a) / len, uy = (d - b) / len;
+      a += ux * 6; b += uy * 6; c -= ux * 6; d -= uy * 6;
+      ctx.strokeStyle = ctx.fillStyle = col; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(c, d); ctx.lineTo(c - 11 * ux + 5 * uy, d - 11 * uy - 5 * ux); ctx.lineTo(c - 11 * ux - 5 * uy, d - 11 * uy + 5 * ux); ctx.closePath(); ctx.fill();
+      if (o.text) haloText(o.text, (a + c) / 2 + 6, (b + d) / 2 - 6, col, `italic 600 14px ${SERIF}`);
+    }
+  }
+}
+// what the agent wrote -> papers: [ids], a set in SET_GRAMMAR ("epidemic", "author Newman", "years 1990-2000"),
+// {kind, q}, or {ids: [...]}
+async function idsOf(x) {
+  if (Array.isArray(x)) return Int32Array.from(x.map(Number).filter((i) => i >= 0 && i < N));
+  if (x && typeof x === "object" && Array.isArray(x.ids)) return idsOf(x.ids);
+  const def = readSet(x), ids = await members(def);
+  if (ids === null) return Int32Array.from({ length: N }, (_, i) => i);
+  if (!ids.length) throw new Error(`no papers for ${JSON.stringify(x)}`);
+  return Int32Array.from(ids);
+}
+// where a mark stands -> an anchor: [x, y] or {x, y} (map), {screen: [px, py]}, {paper: i}, {frame: id} or "f1",
+// or papers (see idsOf: their median point, following them)
+async function anchorOfArg(x) {
+  if (Array.isArray(x) && x.length === 2 && x.every((v) => typeof v === "number")) return { xy: [+x[0], +x[1]] };
+  if (x && typeof x === "object") {
+    if (typeof x.x === "number" && typeof x.y === "number") return { xy: [x.x, x.y] };
+    if (Array.isArray(x.screen)) return { xy: screenToMap(+x.screen[0], +x.screen[1]) };
+    if (x.paper != null) return { paper: +x.paper };
+    if (x.frame) return { frame: String(x.frame) };
+  }
+  if (typeof x === "string" && ann.some((o) => o.id === x)) return { frame: x };
+  return { ids: await idsOf(x) };
+}
+// a frame's extent: {box: [x0, x1, y0, y1]} (map), {screen: [left, top, right, bottom]} (px), or papers (idsOf)
+async function frameOfArg(x) {
+  if (x && typeof x === "object" && Array.isArray(x.box)) { const [a, b, c, d] = x.box.map(Number); return { box: [Math.min(a, b), Math.max(a, b), Math.min(c, d), Math.max(c, d)] }; }
+  if (x && typeof x === "object" && Array.isArray(x.screen)) {
+    const [l, t, rr, bb] = x.screen.map(Number), [a, b] = screenToMap(l, bb), [c, d] = screenToMap(rr, t);
+    return { box: [Math.min(a, c), Math.max(a, c), Math.min(b, d), Math.max(b, d)] };
+  }
+  return { ids: await idsOf(x) };
+}
+function papersIn([x0, x1, y0, y1]) {
+  const out = [];
+  for (let i = 0; i < N; i++) if (GX[i] >= x0 && GX[i] <= x1 && GY[i] >= y0 && GY[i] <= y1) out.push(i);
+  return out;
+}
+const mostCited = (ids, k) => Array.from(ids).sort((a, b) => P.cites[b] - P.cites[a]).slice(0, k);
+async function titlesOf(ids) { return Promise.all(ids.map((i) => fetch(`/api/paper/${i}`).then((r) => r.json()).then((d) => ({ idx: i, title: d.title, year: d.year })).catch(() => ({ idx: i })))); }
+function annPublic(o) {
+  const out = { id: o.id, kind: o.kind, color: o.color || "red" };
+  if (o.kind === "frame") {
+    const [x0, x1, y0, y1] = annBox(o);
+    let inside;
+    if (o.ids) { inside = 0; for (const i of o.ids) if (GX[i] >= x0 && GX[i] <= x1 && GY[i] >= y0 && GY[i] <= y1) inside++; }
+    Object.assign(out, { label: o.label || "", box: [x0, x1, y0, y1].map((v) => +v.toFixed(4)), papers: o.ids ? o.ids.length : undefined,
+      share_inside: o.ids ? +(inside / o.ids.length).toFixed(3) : undefined, follows: o.ids ? "its papers" : "the map" });
+  }
+  if (o.kind === "label") { const q = annPoint(o.at); Object.assign(out, { text: o.text, at: q && q.map((v) => +v.toFixed(4)) }); }
+  if (o.kind === "arrow") { const p = annPoint(o.from), q = annPoint(o.to); Object.assign(out, { text: o.text || "", from: p && p.map((v) => +v.toFixed(4)), to: q && q.map((v) => +v.toFixed(4)) }); }
+  return out;
+}
+function addAnn(o) {
+  if (o.id) ann = ann.filter((a) => a.id !== o.id);          // the same id: the mark is replaced
+  else o.id = `${o.kind[0]}${++annSeq}`;
+  ann.push(o); redraw();
+  return annPublic(o);
+}
+function viewBox() {                            // the part of the map on the screen, map coordinates
+  const r = stageRect(), [a, b] = screenToMap(0, r.height), [c, d] = screenToMap(r.width, 0);
+  return { box: [a, c, b, d].map((v) => +v.toFixed(4)), screen: [Math.round(r.width), Math.round(r.height)] };
+}
+
 window.atlas = {
   helios, network: net, package: P,
   semaxis, semaxisReset, get semaxisState() { return sax && sax.report; },
@@ -2055,25 +2227,107 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
     comparing, sets: comparing ? { A: nameOf(sets.A), B: nameOf(sets.B), scoped: scoped && filterName(scoped) } : null,
     year: yearCut >= yMax ? "all" : yearCut, dots: dotCount, colour: colourMode,
     semaxis: sax ? { layout: sax.report.layout, axes: sax.report.axes.map((a) => ({ axis: a.axis, pos: a.pos, neg: a.neg })) } : null,
+    marks: ann.map(annPublic), view: viewBox(),
     selected: marked.SELECTED.length, highlighted: marked.HIGHLIGHTED.length,
     target: target && { kind: target.kind, q: target.q, n: target.members?.length },
     log: Array.from(talkLog.querySelectorAll(".msg")).slice(-8).map((m) => ({ who: m.classList.contains("user") ? "user" : m.classList.contains("acts") ? "map" : "assistant", text: m.innerText })),
   });
-    const CMDS = {
-      act: (a) => act(a),                                   // {do: "find" | "select" | "compare" | "years" | "dots" | "colour" | "open" | "reset" | "compare_off", ...}
-      talk: async (q) => { await talk(String(q)); return state(); },   // as if typed in the chat box
-      plan: (q) => window.atlas.plan(String(q)),            // what the chat would do, without doing it
-      filter: async (a) => { if (!a || !a.q) { await clearChain(); return null; }      // add a step {kind, q}; no q: clear the chain
-        const ids = await applyFilterDef({ kind: a.kind === "authors" ? "author" : a.kind || "words", q: a.q }); return ids.length; },
-      unstep: async (id) => { await removeStep(+id); return state(); },              // take a step out by its id (see state.chain)
-      state: () => state(),
-      ids: (a) => (filter ? filter.ids.slice(0, (a && a.limit) || 1000) : marked.SELECTED.concat(marked.HIGHLIGHTED).slice(0, (a && a.limit) || 1000)),
-      paper: (i) => fetch(`/api/paper/${+i}`).then((r) => r.json()),
-      say: (text) => { talkLine("assistant agent", md(String(text))); return true; },   // the agent writes into the chat column
-      // semantic axes: {x: {pos, neg}, y?: {pos, neg}, k?, move?: true}; move false = a trial (scores, ends; nothing moves)
-      semaxis: (a) => semaxis(a || {}),
-      semaxis_reset: () => semaxisReset(),
+    // ---------------------------------------------------------------- the agent's tools
+    // One set of tools for every agent: a browser extension (window.atlas.tools, or the "atlas:call" DOM event from an
+    // extension's isolated content script), the pairing relay (cmd = tool name), the console. Each tool that changes
+    // what the user sees writes one line into the chat column, so the user can follow what the agent does.
+    const at = (x) => (x == null ? "" : typeof x === "string" ? x : JSON.stringify(x));
+    const TOOLS = {
+      help: { does: "this list: every tool, what it does, its arguments", quiet: true, run: () => manifest() },
+      state: { does: "what the user sees: conditions, comparison, semantic axes, marks, the part of the map on screen, the last chat lines", quiet: true, run: () => state() },
+      semaxis: { does: "semantic axes: score every paper on axes described in words (cos with mean(pos texts) - mean(neg texts)) and move the papers there: x left = neg, right = pos; y down = neg, up = pos. The reply says whether the axis is any good: poleScores (each pole text on its own axis: pos > 0, neg < 0), poleSimilarity (> 0.97: the ends say the same), stats.sd (spread), top/bottom (papers at each end), corr_xy",
+        args: { x: "{pos, neg}: a text or a list of texts each", y: "optional, {pos, neg}", k: "papers listed at each end (8)", move: "false: a trial, nothing moves (true)" },
+        run: (a) => semaxis(a || {}), say: (a, r) => `semantic axes${a && a.move === false ? " (a trial)" : ""}: ${r.axes.map((x) => `${x.axis} = ${x.neg.join("; ")} ↔ ${x.pos.join("; ")}`).join(", ")}` },
+      semaxis_reset: { does: "the papers back to the map's own layout", run: () => semaxisReset(), say: () => "papers back to the map's layout" },
+      frame: { does: "draw a frame (a box) on the map, with a label above it. Around papers it follows them when they move (e.g. onto semantic axes)",
+        args: { of: `papers: [ids], a set (${SET_GRAMMAR}) or {kind, q}; or {box: [x0, x1, y0, y1]} in map coordinates; or {screen: [left, top, right, bottom]} in px from the map's top-left corner`,
+          label: "text above the frame", color: Object.keys(ANN_COL).join(" | ") + " | #hex (red)", dashed: "true: a dashed line",
+          fit: "around papers: \"core\" (default): where they concentrate (the densest place and the area around it holding at least `level` of its density, 0.3); \"all\": all of them, leaving out `trim` (0.02) at each edge",
+          id: "reuse an id to replace that mark" },
+        run: async (a = {}) => { const f = await frameOfArg(a.of ?? a.papers ?? a.q ?? (a.box ? { box: a.box } : a.screen ? { screen: a.screen } : undefined));
+          return addAnn({ kind: "frame", ...f, label: a.label ? String(a.label) : "", color: a.color, dashed: !!a.dashed, fit: a.fit === "all" ? "all" : "core", level: +a.level || 0.3, trim: a.trim ?? 0.02, id: a.id }); },
+        say: (a, r) => `frame ${r.id}${r.label ? ` “${r.label}”` : ""}${r.papers ? ` where ${r.papers.toLocaleString()} papers ${a.fit === "all" ? "lie" : "concentrate"}` : ""}` },
+      label: { does: "write a label on the map at a point; at papers, it follows them",
+        args: { text: "the label", at: "[x, y] map coordinates; {screen: [px, py]}; {paper: i}; a frame id (its centre); or papers (their median point: [ids] or a set)", color: "as frame", size: "font px (15)", id: "reuse an id to replace" },
+        run: async (a = {}) => { if (!a.text) throw new Error("label: give text"); return addAnn({ kind: "label", text: String(a.text), at: await anchorOfArg(a.at), color: a.color, size: +a.size || 0, id: a.id }); },
+        say: (a, r) => `label ${r.id} “${r.text}”` },
+      arrow: { does: "draw an arrow from one point to another (points as label's `at`), with optional text at its middle",
+        args: { from: "a point (as label's at)", to: "a point", text: "optional", color: "as frame", id: "reuse an id to replace" },
+        run: async (a = {}) => addAnn({ kind: "arrow", from: await anchorOfArg(a.from), to: await anchorOfArg(a.to), text: a.text ? String(a.text) : "", color: a.color, id: a.id }),
+        say: (a, r) => `arrow ${r.id}${r.text ? ` “${r.text}”` : ""}` },
+      marks: { does: "the marks on the map (frames, labels, arrows) with where they stand now", quiet: true, run: () => ann.map(annPublic) },
+      erase: { does: "take marks off the map", args: { id: "a mark's id, a list of ids, or \"all\"" },
+        run: (a = {}) => { const id = a.id ?? a; const ids = id === "all" ? ann.map((o) => o.id) : [].concat(id).map(String);
+          const n = ann.length; ann = ann.filter((o) => !ids.includes(o.id)); redraw(); return { erased: n - ann.length, left: ann.length }; },
+        say: (a, r) => `erased ${r.erased} mark${r.erased === 1 ? "" : "s"}` },
+      inside: { does: "the papers inside a frame or a box, as they lie now: how many, and the most cited with titles (nothing changes on the page)",
+        args: { of: "a frame id, {box: [x0, x1, y0, y1]} or {screen: [left, top, right, bottom]}", k: "titles to list (10)" }, quiet: true,
+        run: async (a = {}) => { const of = a.of ?? a.id ?? a; const f = typeof of === "string" ? ann.find((o) => o.id === of && o.kind === "frame") : await frameOfArg(of);
+          if (!f) throw new Error(`no frame ${of}`); const box = annBox(f), ids = papersIn(box);
+          return { box: box.map((v) => +v.toFixed(4)), n: ids.length, regions: where(ids), most_cited: await titlesOf(mostCited(ids, +a.k || 10)) }; } },
+      highlight: { does: "colour papers brick red over a pale map (no condition is added; `clear: true` takes the colour off)",
+        args: { papers: "[ids] or a set (as frame's of)", clear: "true: none" },
+        run: async (a = {}) => { const ids = a.clear ? [] : Array.from(await idsOf(a.papers ?? a.q ?? a.ids)); mark(ids, "HIGHLIGHTED"); return { n: ids.length }; },
+        say: (a, r) => (r.n ? `${r.n.toLocaleString()} papers highlighted` : "highlight off") },
+      zoom: { does: "move the view onto papers, a frame or a box (\"all\": the whole map)", args: { to: "papers (as frame's of), a frame id, {box: [...]}, or \"all\"" },
+        run: async (a = {}) => { const to = a.to ?? a;
+          if (to === "all") { helios.frameNetwork({ animate: true, paddingRatio: 0.12 }); return viewBox(); }
+          const f = typeof to === "string" && ann.some((o) => o.id === to) ? ann.find((o) => o.id === to) : await frameOfArg(to);
+          const ids = f.ids ? Array.from(f.ids) : papersIn(annBox(f)); frameOn(ids); return { n: ids.length }; },
+        say: () => "view moved" },
+      act: { does: "one map action as the chat does it: {do: find | select | compare | compare_off | years | dots | colour | open | reset, ...}; find/select add a condition",
+        args: { do: "the action", q: "find/select/open: a set", a: "compare: set a", b: "compare: set b", to: "years: a year or all", n: "dots", by: "colour: field | year" },
+        run: (a) => act(a), say: (a, r) => String(r) },
+      filter: { does: "add a condition {kind: words | titles | author | years, q}; no q: clear every condition", args: { kind: "words", q: "what to match" },
+        run: async (a) => { if (!a || !a.q) { await clearChain(); return null; }
+          const ids = await applyFilterDef({ kind: a.kind === "authors" ? "author" : a.kind || "words", q: a.q }); return ids.length; },
+        say: (a, r) => (a && a.q ? `condition ${a.kind || "words"} “${a.q}”: ${(r || 0).toLocaleString()} papers` : "conditions cleared") },
+      unstep: { does: "take a condition out by its id (state.chain)", args: { id: "the step's id" }, run: async (a) => { await removeStep(+(a && a.id != null ? a.id : a)); return state(); }, say: () => "condition removed" },
+      ids: { does: "the paper indices the conditions leave (or the marked ones)", args: { limit: "1000" }, quiet: true,
+        run: (a) => (filter ? filter.ids.slice(0, (a && a.limit) || 1000) : marked.SELECTED.concat(marked.HIGHLIGHTED).slice(0, (a && a.limit) || 1000)) },
+      paper: { does: "one paper: title, year, venue, field, citations, abstract", args: { i: "its index" }, quiet: true, run: (a) => fetch(`/api/paper/${+(a && a.i != null ? a.i : a)}`).then((r) => r.json()) },
+      open: { does: "open a paper's window on the map (the user sees it)", args: { i: "its index" }, run: (a) => openPaper(+(a && a.i != null ? a.i : a)), say: (a) => `opened paper ${+(a && a.i != null ? a.i : a)}` },
+      say: { does: "write a note into the chat column (**bold**, *italic*)", args: { text: "the note" }, quiet: true,
+        run: (a) => { talkLine("assistant agent", md(String(a && a.text != null ? a.text : a))); return true; } },
+      talk: { does: "as if the user typed it in the chat box (the page's own small model plans the actions)", args: { q: "the request" },
+        run: async (a) => { await talk(String(a && a.q != null ? a.q : a)); return state(); } },
+      plan: { does: "what the chat would do with a request, without doing it", args: { q: "the request" }, quiet: true, run: (a) => window.atlas.plan(String(a && a.q != null ? a.q : a)) },
     };
+    function manifest() {
+      return { page: "Idea Atlas: a map of papers, one dot per paper; map coordinates are the package's (see state().view)",
+        call: "window.atlas.tools.call(name, args) -> Promise of the result; or document.dispatchEvent(new CustomEvent('atlas:call', {detail: JSON.stringify({id, tool, args})})) and listen for 'atlas:result' (detail: JSON {id, ok, result | error}); or the pairing relay (see static/pair.md)",
+        tools: Object.entries(TOOLS).map(([name, t]) => ({ name, does: t.does, args: t.args || {} })) };
+    }
+    async function callTool(name, args, via = "agent") {
+      const t = TOOLS[name];
+      if (!t) throw new Error(`unknown tool ${name}; one of ${Object.keys(TOOLS).join(", ")}`);
+      const r = await t.run(args);
+      if (!t.quiet) { try { talkLine("acts agent", esc(t.say ? t.say(args, r) : `${name} ${at(args)}`)); } catch (e) { /* the log line is a courtesy */ } }
+      return r;
+    }
+    window.atlas.tools = { list: () => manifest(), help: () => manifest(), call: callTool,
+      ...Object.fromEntries(Object.keys(TOOLS).map((n) => [n, (a) => callTool(n, a)])) };
+    window.atlas.marks = () => ann.map(annPublic);
+    // a browser extension's content script shares the DOM, not window: it calls through DOM events (JSON text)
+    document.addEventListener("atlas:call", async (e) => {
+      let m = {};
+      try { m = typeof e.detail === "string" ? JSON.parse(e.detail) : e.detail || {}; } catch (err) { m = {}; }
+      let reply;
+      try { reply = { id: m.id, ok: true, result: await callTool(m.tool || m.cmd, m.args) }; }
+      catch (err) { reply = { id: m.id, ok: false, error: String(err.message || err) }; }
+      document.dispatchEvent(new CustomEvent("atlas:result", { detail: JSON.stringify(reply) }));
+    });
+    { // the tools, readable in the page itself (for agents that read the DOM)
+      const el = document.createElement("script"); el.type = "application/json"; el.id = "atlas-tools";
+      el.textContent = JSON.stringify(manifest()); document.body.appendChild(el);
+      document.documentElement.dataset.agentTools = "window.atlas.tools";
+    }
+    const CMDS = Object.fromEntries(Object.keys(TOOLS).map((n) => [n, (a) => callTool(n, a, "relay")]));
     const PAIR_DOC = new URL("static/pair.md", location.href).href;
     const tag = $("pair-tag"), pop = $("pair-pop");
     let port = 0, live = false;

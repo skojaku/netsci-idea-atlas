@@ -11,9 +11,13 @@
 //      AtlasModel.setBasis(mean, basis), AtlasModel.generate({mix, turns, maxTokens, signal, onToken}),
 //      AtlasModel.embed(text) (a text's Doc2LoRA latent and embeddings, for semaxis.js)
 //
-//   encoder  the hypernetwork's context encoder (QQQ repo lfm3/atlas/decode/export_encoder.py): the q8
-//            decoder's hidden.8..23 -> latent [16 layers, 16 slots, 512]. Encoding always runs on the q8
-//            graph (fp32 activations): q8f16 overflows in the hidden states it reads. Loaded on first use.
+//   encoder  the hypernetwork's context encoder (QQQ repo lfm3/atlas/decode/export_encoder.py): the
+//            decoder's hidden.8..23 -> latent [16 layers, 16 slots, 512]. Loaded on first use (258 MB).
+//            The hidden states come from the decoder already loaded. With q8f16 (fp16 activations) some GPUs
+//            have given non-finite hidden states (a Mac: 421 of 743k values), so the first use checks: a fixed
+//            text is embedded and compared with its reference embedding (q8, fp32); if they agree (cos >= 0.999,
+//            non-finite values set to 0), q8f16 is used, else the q8 graph is downloaded for encoding (2.27 GB).
+//            The outcome is kept in localStorage (AtlasModel.encoderInfo; ?encoder=q8 forces the q8 graph).
 "use strict";
 
 window.AtlasModel = (() => {
@@ -453,42 +457,73 @@ window.AtlasModel = (() => {
   // slots are unit vectors; the embeddings are per-layer means of its slots: "active" (16 slots for layers 8-15,
   // 8 for 16-23: the QQQ vectors) and "all" (all 16: the network-science map's vectors).
   const ACTIVE = [16, 16, 16, 16, 16, 16, 16, 16, 8, 8, 8, 8, 8, 8, 8, 8];
-  let encReady = null, encDec = null, encSess = null;
+  let encReady = null, encDec = null, encSess = null, encRead = false;
+  const encInfo = { path: null, check: null };
+  // the self-check: CALIB's "all"-pooled embedding from q8 (fp32) + encoder.onnx, every 16th coordinate
+  const CALIB = "Networks of interacting parts: how their structure shapes spreading, synchronization and the resilience of complex systems.";
+  const CALIB_REF = [-0.02966, 0.00365, 0.0012, 0.02237, -0.06527, -0.02478, -0.02708, -0.01622, -0.05976, -0.01906, 0.0075, -0.0083, -0.03693, -0.0407, -0.04216, 0.03157, -0.01617, -0.06975, -0.07374, 0.05047, 0.05543, 0.00748, 0.02433, 0.01447, 0.05473, -0.01223, -0.00921, 0.01101, -0.06692, -0.00018, -0.00107, -0.03189, -0.00727, 0.0088, 0.00373, 0.02069, -0.01728, -0.01257, -0.02235, 0.03254, -0.01878, -0.01549, -0.04267, 0.05346, 0.01013, -0.0321, 0.00853, 0.03628, 0.00772, -0.04926, -0.0664, 0.0436, 0.05686, 0.00209, 0.01454, 0.02203, 0.04018, 0.01118, 0.03344, 0.0265, -0.06013, 0.05354, -0.01766, -0.00911, -0.03226, -0.02769, 0.02973, 0.03248, -0.00141, -0.03299, -0.00021, 0.00207, -0.06138, -0.01685, -0.04666, 0.02229, -0.00068, -0.01878, 0.01862, 0.01766, 0.00077, -0.00721, -0.02792, 0.05914, 0.04544, -0.00665, 0.05736, 0.00051, -0.01792, 0.01488, -0.0469, 0.03792, -0.07373, -0.00562, -0.02458, -0.0424, -0.00103, -0.05528, 0.00525, -0.00774, 0.01221, -0.01727, -0.03028, 0.02365, -0.02574, -0.02237, 0.00211, 0.03879, 0.0333, -0.00157, 0.03565, 0.02554, -0.01076, 0.07548, -0.03182, 0.06486, 0.01463, 0.02273, 0.05669, 0.04724, 0.00266, -0.04213, 0.01657, 0.08098, -0.05487, 0.03159, -0.04322, 0.01706, -0.04618, -0.02377, 0.00799, -0.04215, 0.02321, 0.0035, -0.03127, 0.00786, -0.02158, 0.04325, -0.03196, 0.05429, 0.03014, 0.0029, 0.02255, 0.01172, 0.01191, -0.01094, -0.00079, 0.08085, 0.03703, 0.01835, 0.00708, 0.03988, -0.03333, -0.00638, -0.00921, 0.01524, -0.05533, -0.02174, 0.01319, -0.00559, 0.00166, 0.00929, 0.01594, -0.01428, -0.0372, -0.02056, -0.02679, 0.04447, -0.06851, 0.00063, -0.03363, 0.06099, -0.02424, -0.03802, -0.01063, 0.02238, -0.02887, -0.00043, -0.00532, 0.06866, 0.04801, -0.00419, -0.01023, 0.03011, -0.01559, 0.0108, -0.01972, 0.0685, -0.04732, -0.02284, -0.0154, -0.06374, -0.00666, 0.00474, -0.02134, -0.01193, -0.0055, -0.0192, 0.01026, 0.02064, -0.03888, 0.01047, 0.0165, 0.01361, 0.02953, -0.05014, -0.01719, -0.01252, -0.02162, -0.03902, 0.01098, 0.10629, 0.00306, 0.02123, -0.02377, 0.02328, -0.03384, 0.06825, 0.00972, 0.01257, -0.02449, -0.00886, -0.00955, 0.00278, -0.07129, 0.01439, -0.01509, -0.03582, 0.00311, -0.02638, 0.00029, -0.00899, -0.06745, -0.04798, -0.01897, -0.01689, 0.0035, 0.01104, -0.00759, -0.01658, 0.00747, 0.02501, -0.01287, 0.09727, 0.07529, 0.01274, -0.03539, 0.01009, -0.04534, 0.06654, -0.02215, 0.05372, 0.0025, 0.02741, -0.05578, 0.00513, -0.04691, 0.00567, -0.0476, 0.00538, 0.04431, -0.01642, -0.002, 0.00426, -0.01592, -0.01537, 0.00188, -0.00178, 0.00025, 0.0554, -0.01406, 0.00877, -0.01032, 0.02493, -0.01001, 0.06039, 0.07042, 0.01171, -0.00608, 0.05313, -0.04992, 0.06998, 0.00347, 0.0415, 0.01497, 0.01494, -0.02615, -0.00475, -0.04462, -0.0361, 0.01773, -0.04713, 0.03284, 0.00359, 0.00053, 0.03143, -0.01701, -0.02527, -0.01596, -0.06534, -0.00161, 0.01954, 0.02662, -0.03496, -0.00695, 0.04057, 0.02973, 0.02189, 0.02939, 0.00257, 0.028, 0.04661, -0.05821, 0.06779, 0.04763, 0.00438, -0.00329, 0.02532, -0.03913, -0.00848, -0.07117, -0.01783, -0.0073, 0.00215, 0.02498, -0.00523, -0.00571, 0.04529, -0.03369, 0.02014, -0.02666, -0.05189, -0.03949, -0.01835, -0.00174, 0.03072, -0.01106, -0.00482, -0.00263, 0.08306, 0.06491, -0.00587, -0.04482, 0.03423, -0.02793, 0.09005, -0.02246, 0.00535, 0.00683, -0.00489, -0.02242, -0.01404, -0.05881, 0.001, -0.01755, 0.02664, 0.03141, 0.01052, -0.01379, 0.03149, -0.00786, -0.02546, -0.04981, -0.05962, 0.00792, 0.03054, -0.00198, 0.03839, -0.02261, 0.00759, 0.00024, 0.04762, 0.04286, 0.04301, -0.05856, 0.03352, -0.04863, 0.07855, 0.01131, 0.0138, 0.02965, 0.01771, -0.03227, 0.04497, -0.00373, -0.01028, -0.00609, 0.00793, 0.0053, 0.0422, 0.01241, -0.04346, -0.00974, 0.00323, -0.02801, 0.00983, -0.01685, 0.00681, 0.00661, -0.08363, -0.01658, -0.01728, -0.03785, 0.04045, 0.02493, -0.00415, -0.07599, -0.02084, -0.05113, 0.04697, -0.02075, 0.02744, -0.03027, -0.01931, -0.05425, 0.00119, -0.00888, 0.00218, -0.04158, 0.00074, 0.01433, 0.04662, -0.00907, -0.02105, -0.02859, 0.01354, -0.02809, 0.01022, -0.03571, -0.00856, 0.01372, 0.02174, -0.00799, -0.01633, -0.0439, 0.06203, 0.02314, 0.01721, -0.02642, -0.00763, -0.03835, 0.04138, 0.0034, -0.01602, -0.03407, -0.03663, -0.0375, 0.03095, 0.0142, -0.04862, 0.01516, -0.00563, 0.01193, 0.00417, -0.06052, -0.02832, -0.05928, 0.00915, -0.02054, -0.04714, 0.02247, 0.03232, 0.01883, -0.0031, 0.0179, -0.01215, -0.04824, 0.02173, 0.06515, -0.01179, -0.04221, 0.01016, -0.05732, 0.07286, -0.01495, -0.0345, -0.03643, -0.00857, -0.03056, -0.05086, -0.00136, -0.06784, -0.01937, -0.0013, 0.01475, 0.06749, 0.09053, 0.02157, 0.00048, 0.01738, -0.00869, -0.05002, -0.0776, 0.02389, 0.00784, 0.01364, -0.03504, 0.04771, -0.0401, -0.01973, 0.02739, 0.02147, -0.02469, 0.00766, -0.0344, -0.01599, -0.02743, -0.00832, 0.00179, -0.04622, 0.0194, 0.01945];
+  const ENC_KEY = `atlas-encoder-path:${REV}:${CFG.encoderData[1]}`;
+  function halfToFloat(u) {
+    const o = new Float32Array(u.length);
+    for (let i = 0; i < u.length; i++) {
+      const h = u[i], sg = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, f = h & 1023;
+      o[i] = e === 0 ? sg * f * 5.960464477539063e-8 : e === 31 ? (f ? NaN : sg * Infinity) : sg * (1 + f / 1024) * 2 ** (e - 15);
+    }
+    return o;
+  }
+  async function encodeQ8Graph(job) {          // a q8 (fp32) decoder only for encoding
+    const q8 = CFG.variants.q8, total = q8.weights.reduce((a, [, n]) => a + n, 0), g0 = st.got;
+    job.set(`this GPU's fp16 hidden states are off: the q8 model for encoding (${(total / 1e9).toFixed(2)} GB, once)`);
+    const t = setInterval(() => job.set(`q8 model for encoding: ${((st.got - g0) / 1e9).toFixed(2)} / ${(total / 1e9).toFixed(2)} GB`, (st.got - g0) / total), 500);
+    try {
+      const g = await small(new URL(q8.decoder, BASE).href), ext = [];
+      for (const [f, n] of q8.weights) ext.push({ path: f, data: await download(CFG.hf + f, n) });
+      return await ort.InferenceSession.create(g, { executionProviders: ["webgpu"], graphOptimizationLevel: "all", preferredOutputLocation: "gpu-buffer", externalData: ext });
+    } finally { clearInterval(t); }
+  }
   function loadEncoder() {
     if (!encReady) encReady = (async () => {
       await start();
-      const q8 = CFG.variants.q8, own = st.variant === "q8";
-      const total = CFG.encoderData[1] + (own ? 0 : q8.weights.reduce((a, [, n]) => a + n, 0));
-      const job = Jobs.add(`Downloading the text encoder (${(total / 1e9).toFixed(2)} GB; only the first time)`);
-      let got = 0;
-      const t = setInterval(() => job.set(`${(got / 1e9).toFixed(2)} / ${(total / 1e9).toFixed(2)} GB`, got / total), 500);
+      const f16 = !!V.f16, force = new URLSearchParams(location.search).get("encoder");
+      const job = Jobs.add(`Downloading the text encoder (${(CFG.encoderData[1] / 1e9).toFixed(2)} GB; only the first time)`);
       try {
-        const g0 = st.got;                      // download() adds to st.got
-        const enc0 = await small(new URL(CFG.encoder, BASE).href);
-        const spy = setInterval(() => { got = st.got - g0; }, 200);
-        const encData = await download(new URL(CFG.encoderData[0], BASE).href, CFG.encoderData[1]);
-        let decGraph = null, ext = null;
-        if (!own) {
-          decGraph = await small(new URL(q8.decoder, BASE).href);
-          ext = [];
-          for (const [f, n] of q8.weights) ext.push({ path: f, data: await download(CFG.hf + f, n) });
-        }
-        clearInterval(spy);
+        const g0 = st.got, total = CFG.encoderData[1];
+        const t = setInterval(() => job.set(`${((st.got - g0) / 1e9).toFixed(2)} / ${(total / 1e9).toFixed(2)} GB`, (st.got - g0) / total), 500);
+        let enc0, encData;
+        try { enc0 = await small(new URL(CFG.encoder, BASE).href); encData = await download(new URL(CFG.encoderData[0], BASE).href, CFG.encoderData[1]); }
+        finally { clearInterval(t); }
         job.set("starting it on your GPU");
-        const opts = { executionProviders: ["webgpu"], graphOptimizationLevel: "all", preferredOutputLocation: "gpu-buffer" };
-        encDec = own ? dec : await ort.InferenceSession.create(decGraph, { ...opts, externalData: ext });
-        encSess = await ort.InferenceSession.create(enc0, { ...opts, preferredOutputLocation: "cpu",
+        encSess = await ort.InferenceSession.create(enc0, { executionProviders: ["webgpu"], graphOptimizationLevel: "all", preferredOutputLocation: "cpu",
           externalData: [{ path: CFG.encoderData[0], data: encData }] });
         (async () => { for (const [u, b] of toKeep.splice(0)) await keep(u, b); })();
-        job.done(own ? "ready" : "ready (q8 decoder for encoding)");
-      } catch (e) { job.fail(e.message); encReady = null; throw e; } finally { clearInterval(t); }
+        let path = !f16 && force !== "readback" ? "q8" : force === "q8" ? "q8-separate" : localStorage.getItem(ENC_KEY) || "check";
+        if (path === "check" || force === "readback") {      // does this GPU's fp16 give the right embedding?
+          job.set("checking the embedding on this GPU");
+          encDec = dec; encRead = true;
+          const run = lock.then(() => embed0(CALIB, 1024)); lock = run.catch(() => {});
+          const r = await run, got = Array.from({ length: CALIB_REF.length }, (_, k) => r.all[16 * k]);
+          let ab = 0, aa = 0, bb = 0;
+          for (let k = 0; k < got.length; k++) { ab += got[k] * CALIB_REF[k]; aa += got[k] * got[k]; bb += CALIB_REF[k] * CALIB_REF[k]; }
+          const c = ab / Math.sqrt(aa * bb);
+          encInfo.check = { cos: +c.toFixed(5), nonFinite: r.nonFinite, variant: st.variant };
+          path = c >= 0.999 ? "own-readback" : "q8-separate";
+          try { if (force !== "readback") localStorage.setItem(ENC_KEY, path); } catch (e) { /* private mode */ }
+          console.info("encoder self-check", encInfo.check, "->", path);
+        }
+        if (path === "q8") { encDec = dec; encRead = false; }
+        else if (path === "own-readback") { encDec = dec; encRead = true; }
+        else { encDec = await encodeQ8Graph(job); encRead = false; }
+        encInfo.path = path;
+        job.done(path === "q8-separate" ? "ready (q8 model for encoding)" : `ready (${st.variant}${encInfo.check ? `, checked: cos ${encInfo.check.cos}` : ""})`);
+      } catch (e) { job.fail(e.message); encReady = null; throw e; }
     })();
     return encReady;
   }
   async function embed0(text, maxTokens) {
     const all = promptIds([{ role: "user", content: String(text).trim() }]);
     const ids = all.slice(0, maxTokens), T = ids.length;
-    const f32 = (n, d) => new ort.Tensor("float32", new Float32Array(n), d);
+    const half = encDec === dec && !!V.f16, dt = half ? "float16" : "float32";
+    const z = (n, d) => new ort.Tensor(dt, half ? new Uint16Array(n) : new Float32Array(n), d);
     const feeds = {
       input_ids: new ort.Tensor("int64", i64(ids), [1, T]),
       position_ids: new ort.Tensor("int64", i64(ids.map((_, k) => k)), [1, T]),
@@ -496,16 +531,27 @@ window.AtlasModel = (() => {
     };
     for (const n of encDec.inputNames) {
       if (n === "logits_to_keep") feeds[n] = new ort.Tensor("int64", i64([1]), [1]);
-      else if (n.startsWith("past_conv")) feeds[n] = f32(2048 * 7, [1, 2048, 7]);
-      else if (n.startsWith("past_key_values")) feeds[n] = f32(0, [1, 4, 0, 128]);
-      else if (n.startsWith("lora_At")) feeds[n] = f32(7680, [7680, 1]);
-      else if (n.startsWith("lora_B")) feeds[n] = f32(2048, [1, 2048]);
+      else if (n.startsWith("past_conv")) feeds[n] = z(2048 * 7, [1, 2048, 7]);
+      else if (n.startsWith("past_key_values")) feeds[n] = z(0, [1, 4, 0, 128]);
+      else if (n.startsWith("lora_At")) feeds[n] = z(7680, [7680, 1]);
+      else if (n.startsWith("lora_B")) feeds[n] = z(2048, [1, 2048]);
     }
     const names = LAYERS.map((L) => `hidden.${L}`);
     const hid = await encDec.run(feeds, names);
-    let out;
-    try { out = await encSess.run(Object.fromEntries(names.map((n) => [n, hid[n]]))); }
-    finally { disposeAll(hid); }
+    let out, nonFinite = 0;
+    try {
+      let inp = Object.fromEntries(names.map((n) => [n, hid[n]]));
+      if (encRead) {                   // to the CPU as float32; non-finite values (fp16 overflow) set to 0
+        inp = {};
+        for (const n of names) {
+          const d0 = await hid[n].getData();
+          const d = d0 instanceof Float32Array ? Float32Array.from(d0) : d0 instanceof Uint16Array ? halfToFloat(d0) : Float32Array.from(d0);
+          for (let i = 0; i < d.length; i++) if (!Number.isFinite(d[i])) { d[i] = 0; nonFinite++; }
+          inp[n] = new ort.Tensor("float32", d, hid[n].dims);
+        }
+      }
+      out = await encSess.run(inp);
+    } finally { disposeAll(hid); }
     const lat = out.latent.data;                // Float32Array [16 * 16 * 512]
     const active = new Float32Array(8192), allv = new Float32Array(8192);
     for (let l = 0; l < 16; l++) {
@@ -517,7 +563,7 @@ window.AtlasModel = (() => {
         }
       }
     }
-    return { latent: lat, active, all: allv, nTokens: T, truncated: all.length > maxTokens };
+    return { latent: lat, active, all: allv, nTokens: T, truncated: all.length > maxTokens, nonFinite };
   }
   // one text -> {latent, active, all, nTokens, truncated}; waits behind any generation (one GPU job at a time)
   async function embed(text, { maxTokens = 1024 } = {}) {
@@ -527,5 +573,5 @@ window.AtlasModel = (() => {
     return run;
   }
 
-  return { start, setBasis, generate, choose, extract, embed, loadEncoder, get lastScores() { return lastScores; }, get hasTool() { return !!toolLora; }, cacheStats: () => cacheStats(), injectFault: (o) => Object.assign(inject, o), promptIds: (t) => promptIds(t), state: st, on: (f) => listeners.add(f), countTokens: (s) => (tok ? tok.encode(s).length : 0) };
+  return { start, setBasis, generate, choose, extract, embed, loadEncoder, encoderInfo: encInfo, get lastScores() { return lastScores; }, get hasTool() { return !!toolLora; }, cacheStats: () => cacheStats(), injectFault: (o) => Object.assign(inject, o), promptIds: (t) => promptIds(t), state: st, on: (f) => listeners.add(f), countTokens: (s) => (tok ? tok.encode(s).length : 0) };
 })();
