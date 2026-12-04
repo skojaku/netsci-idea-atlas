@@ -8,7 +8,12 @@
 //
 // Everything is downloaded once and kept in the browser's Cache Storage.
 // API: AtlasModel.start() (begins loading; resolves when ready), AtlasModel.state, AtlasModel.on(fn),
-//      AtlasModel.setBasis(mean, basis), AtlasModel.generate({mix, turns, maxTokens, signal, onToken})
+//      AtlasModel.setBasis(mean, basis), AtlasModel.generate({mix, turns, maxTokens, signal, onToken}),
+//      AtlasModel.embed(text) (a text's Doc2LoRA latent and embeddings, for semaxis.js)
+//
+//   encoder  the hypernetwork's context encoder (QQQ repo lfm3/atlas/decode/export_encoder.py): the q8
+//            decoder's hidden.8..23 -> latent [16 layers, 16 slots, 512]. Encoding always runs on the q8
+//            graph (fp32 activations): q8f16 overflows in the hidden states it reads. Loaded on first use.
 "use strict";
 
 window.AtlasModel = (() => {
@@ -25,6 +30,7 @@ window.AtlasModel = (() => {
             weights: [["model_q8.onnx_data", 1965349888], ["model_q8.onnx_data_1", 303104000]], f16: false },
     },
     headData: ["head.onnx.data", 169347072],
+    encoder: "encoder.onnx", encoderData: ["encoder.onnx.data", 258118656],
     // the planner's own adapter (exps/2026-11-27-tool-lora): used by choose/extract while the rails plan
     tool: "tool_lora.bin?v=2",   // bump v with every new adapter (Cache Storage keys on the URL)
     eos: [124900],
@@ -442,5 +448,84 @@ window.AtlasModel = (() => {
     return out && wordEnd(out.toLowerCase()) && (!endOk || endOk(out)) ? out : "";   // ran into a dead end: nothing
   }
 
-  return { start, setBasis, generate, choose, extract, get lastScores() { return lastScores; }, get hasTool() { return !!toolLora; }, cacheStats: () => cacheStats(), injectFault: (o) => Object.assign(inject, o), promptIds: (t) => promptIds(t), state: st, on: (f) => listeners.add(f), countTokens: (s) => (tok ? tok.encode(s).length : 0) };
+  // ------------------------------------------------------------ embedding a text (the hypernet's encoder)
+  // The context is the training one (tokenize_ctx_text): the user turn alone, cut at 1,024 tokens. The latent's
+  // slots are unit vectors; the embeddings are per-layer means of its slots: "active" (16 slots for layers 8-15,
+  // 8 for 16-23: the QQQ vectors) and "all" (all 16: the network-science map's vectors).
+  const ACTIVE = [16, 16, 16, 16, 16, 16, 16, 16, 8, 8, 8, 8, 8, 8, 8, 8];
+  let encReady = null, encDec = null, encSess = null;
+  function loadEncoder() {
+    if (!encReady) encReady = (async () => {
+      await start();
+      const q8 = CFG.variants.q8, own = st.variant === "q8";
+      const total = CFG.encoderData[1] + (own ? 0 : q8.weights.reduce((a, [, n]) => a + n, 0));
+      const job = Jobs.add(`Downloading the text encoder (${(total / 1e9).toFixed(2)} GB; only the first time)`);
+      let got = 0;
+      const t = setInterval(() => job.set(`${(got / 1e9).toFixed(2)} / ${(total / 1e9).toFixed(2)} GB`, got / total), 500);
+      try {
+        const g0 = st.got;                      // download() adds to st.got
+        const enc0 = await small(new URL(CFG.encoder, BASE).href);
+        const spy = setInterval(() => { got = st.got - g0; }, 200);
+        const encData = await download(new URL(CFG.encoderData[0], BASE).href, CFG.encoderData[1]);
+        let decGraph = null, ext = null;
+        if (!own) {
+          decGraph = await small(new URL(q8.decoder, BASE).href);
+          ext = [];
+          for (const [f, n] of q8.weights) ext.push({ path: f, data: await download(CFG.hf + f, n) });
+        }
+        clearInterval(spy);
+        job.set("starting it on your GPU");
+        const opts = { executionProviders: ["webgpu"], graphOptimizationLevel: "all", preferredOutputLocation: "gpu-buffer" };
+        encDec = own ? dec : await ort.InferenceSession.create(decGraph, { ...opts, externalData: ext });
+        encSess = await ort.InferenceSession.create(enc0, { ...opts, preferredOutputLocation: "cpu",
+          externalData: [{ path: CFG.encoderData[0], data: encData }] });
+        (async () => { for (const [u, b] of toKeep.splice(0)) await keep(u, b); })();
+        job.done(own ? "ready" : "ready (q8 decoder for encoding)");
+      } catch (e) { job.fail(e.message); encReady = null; throw e; } finally { clearInterval(t); }
+    })();
+    return encReady;
+  }
+  async function embed0(text, maxTokens) {
+    const all = promptIds([{ role: "user", content: String(text).trim() }]);
+    const ids = all.slice(0, maxTokens), T = ids.length;
+    const f32 = (n, d) => new ort.Tensor("float32", new Float32Array(n), d);
+    const feeds = {
+      input_ids: new ort.Tensor("int64", i64(ids), [1, T]),
+      position_ids: new ort.Tensor("int64", i64(ids.map((_, k) => k)), [1, T]),
+      attention_mask: new ort.Tensor("int64", i64(new Array(T).fill(1)), [1, T]),
+    };
+    for (const n of encDec.inputNames) {
+      if (n === "logits_to_keep") feeds[n] = new ort.Tensor("int64", i64([1]), [1]);
+      else if (n.startsWith("past_conv")) feeds[n] = f32(2048 * 7, [1, 2048, 7]);
+      else if (n.startsWith("past_key_values")) feeds[n] = f32(0, [1, 4, 0, 128]);
+      else if (n.startsWith("lora_At")) feeds[n] = f32(7680, [7680, 1]);
+      else if (n.startsWith("lora_B")) feeds[n] = f32(2048, [1, 2048]);
+    }
+    const names = LAYERS.map((L) => `hidden.${L}`);
+    const hid = await encDec.run(feeds, names);
+    let out;
+    try { out = await encSess.run(Object.fromEntries(names.map((n) => [n, hid[n]]))); }
+    finally { disposeAll(hid); }
+    const lat = out.latent.data;                // Float32Array [16 * 16 * 512]
+    const active = new Float32Array(8192), allv = new Float32Array(8192);
+    for (let l = 0; l < 16; l++) {
+      for (let j = 0; j < 16; j++) {
+        const o = (l * 16 + j) * 512;
+        for (let d = 0; d < 512; d++) {
+          allv[l * 512 + d] += lat[o + d] / 16;
+          if (j < ACTIVE[l]) active[l * 512 + d] += lat[o + d] / ACTIVE[l];
+        }
+      }
+    }
+    return { latent: lat, active, all: allv, nTokens: T, truncated: all.length > maxTokens };
+  }
+  // one text -> {latent, active, all, nTokens, truncated}; waits behind any generation (one GPU job at a time)
+  async function embed(text, { maxTokens = 1024 } = {}) {
+    await loadEncoder();
+    const run = lock.then(() => embed0(text, maxTokens));
+    lock = run.catch(() => {});
+    return run;
+  }
+
+  return { start, setBasis, generate, choose, extract, embed, loadEncoder, get lastScores() { return lastScores; }, get hasTool() { return !!toolLora; }, cacheStats: () => cacheStats(), injectFault: (o) => Object.assign(inject, o), promptIds: (t) => promptIds(t), state: st, on: (f) => listeners.add(f), countTokens: (s) => (tok ? tok.encode(s).length : 0) };
 })();

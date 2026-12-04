@@ -20,6 +20,7 @@
 <script src="static/jobs.js"></script>
 <script src="static/model.js"></script>
 <script src="static/package.js"></script>
+<script src="static/semaxis.js"></script>
 <script type="module" src="static/helios-app.js"></script>
 </head>
 <body>
@@ -63,6 +64,7 @@
         </div>
         <div class="ctl wide">
           <button type="button" id="manual-open">compare two sets…</button>
+          <button type="button" id="sax-open" title="Move the papers to their scores on axes you describe in words">semantic axes…</button>
         </div>
       </div>
     </aside>
@@ -90,6 +92,19 @@
         <button type="button" id="add-cond">+ add a condition</button>
         <div id="results" class="pop" hidden></div>
       </form>
+      <!-- semantic axes (semaxis.js): each pole is one or more short texts; papers move to their scores -->
+      <form id="sax" autocomplete="off" hidden>
+        <div class="f-h"><span class="f-l">Semantic axes</span><button type="button" id="sax-x" title="Close" aria-label="Close">×</button></div>
+        <p class="sax-help">Describe each end of an axis in a few words (several: separate with ;). Each paper moves to
+          how close it is to one end rather than the other. The texts are embedded in your browser.</p>
+        <div class="sax-g">
+          <span>x</span><input id="sax-xn" placeholder="left, e.g. theory; analytical model"><input id="sax-xp" placeholder="right, e.g. empirical data analysis">
+          <span>y</span><input id="sax-yn" placeholder="down (optional)"><input id="sax-yp" placeholder="up (optional)">
+        </div>
+        <div class="sax-row"><button type="submit" id="sax-go">move the papers</button><button type="button" id="sax-reset" disabled>back to the map</button></div>
+        <div id="sax-out"></div>
+      </form>
+      <div id="sax-lab" hidden><span class="l"></span><span class="r"></span><span class="t"></span><span class="b"></span></div>
       <div id="hint">Drag to pan · wheel to zoom · click a paper or an empty place · shift-drag to draw a loop · Esc closes</div>
     </main>
   </div>

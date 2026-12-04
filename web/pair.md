@@ -47,6 +47,8 @@ curl -s localhost:8790/cmd -d '{"cmd": "say", "args": "Masuda moved from epidemi
 | `talk` | `"message"` | as if the user typed it in the chat box (the in-browser model reads it) |
 | `plan` | `"message"` | what the chat would do with a message, without doing it |
 | `say` | `"text"` | write a note into the chat column (`**bold**`, `*italic*`) |
+| `semaxis` | `{x, y, k, move}` | semantic axes: score every paper on axes described in words, and move the papers there (see below) |
+| `semaxis_reset` | | the papers back to the map's own layout |
 
 `act` takes:
 
@@ -80,3 +82,36 @@ left: filters narrow the papers, a comparison splits what is left into A and B. 
 same kind is there (author Masuda, then author Holme: their joint papers); `act find`/`select` replace the
 condition of the same kind, as the chat does. Removing a step recomputes the map from the
 rest. Tell the user what you did in the chat column with `say`, briefly.
+
+## Semantic axes: lay the papers out on axes you describe in words
+
+An axis is two ends (poles), each one or more short texts. The page embeds the texts with the same model as the
+papers (in the browser), takes a = mean(positive texts) - mean(negative texts), and scores every paper by
+cos(paper, a): above 0 leans to the positive end, below 0 to the negative one. With `move` (the default) the
+papers then move: x = the score on axis x (left: `neg`, right: `pos`), y = the score on axis y (down: `neg`, up:
+`pos`), or the map's own y when there is only x. `"move": false` is a trial: you get the report, nothing moves.
+
+```
+curl -s localhost:8790/cmd -d '{"cmd": "semaxis", "args": {"x": {"pos": "empirical analysis of real data", "neg": "mathematical theory and proofs"}, "move": false}}'
+curl -s localhost:8790/cmd -d '{"cmd": "semaxis", "args": {"x": {"pos": "empirical analysis of real data", "neg": "mathematical theory and proofs"},
+                                                            "y": {"pos": ["biology", "medicine"], "neg": ["social media", "online communities"]}}}'
+curl -s localhost:8790/cmd -d '{"cmd": "semaxis_reset"}'
+```
+
+The reply, per axis, tells you whether the axis is any good. Read it before you move the papers or describe them:
+
+- `poleScores`: each pole text's own score on the axis. A positive text should score > 0 and a negative one < 0;
+  one on the wrong side means the texts of that pole disagree.
+- `poleSimilarity`: cosine of the two poles' mean embeddings. Close to 1 (above ~0.97): the two ends say almost
+  the same thing to the model, and the axis is mostly noise.
+- `stats`: the papers' scores (`sd`, percentiles). A small `sd` next to other candidate axes: the papers do not
+  spread along this axis.
+- `top`, `bottom`: the `k` papers (default 8) most toward each end, with title, year and score. Open some with
+  `paper` and check that they are what the pole texts describe; if not, rephrase the poles (more concrete words,
+  several texts per pole) and try again.
+- `corr_xy` (two axes): above ~0.8 in size, x and y measure much the same.
+- `inBasis`: the share of the axis the papers' stored embeddings can see (they are a 256-dimension summary);
+  scores correlate about 0.98 with exact ones.
+
+Short noun phrases in the papers' own vocabulary work best ("random graph models", not "papers that are about
+models of random graphs"). With conditions set (`filter`), the stats and ends are taken over the papers left.

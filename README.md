@@ -39,6 +39,13 @@ https://github.com/user-attachments/assets/a9087a61-781f-47c4-ba86-d726915ae25f
 3. Check how to use it: Demo ([Demo.mp4](media/demo.mp4))
 
 
+**Semantic axes.** Under "semantic axes…" you describe the two ends of an axis in a few words (e.g. *mathematical
+theory and proofs* vs *empirical analysis of real data*). The page embeds those words in your browser with the same
+model as the papers, scores every paper by how much closer it is to one end than the other
+([SemAxis](https://aclanthology.org/P18-1228/)), and moves the papers onto one or two such axes. Paired agents can do the
+same and read back checks on the axis (see `web/pair.md`). The papers' embeddings ship as a 256-dimension compressed
+summary (`atlas-netsci.semaxis.bin`, 181 MB, downloaded the first time); its scores correlate about 0.98 with exact ones.
+
 ## Data and Model 
 
 | | |
@@ -91,6 +98,8 @@ Using the map requires only a browser (WebGPU for decoding/chat; search and brow
 # 3. embeddings  scripts/embed_all_gpus.sh data/netsci_clean 4
 # 4. layout      python pipeline/layout.py --data data/netsci_clean
 # 5. package python pipeline/package.py ...
+# 6. axes     python pipeline/semaxis_pack.py --papers <package papers.parquet> --shards data/netsci_clean/emb --pool all \
+#                 --out <next to the zip>/atlas-netsci.semaxis.bin   (+ encoder.onnx in the dataset's model/)
 #    deploy      python pipeline/deploy_space.py --data skojaku/idea-atlas-data --space skojaku/idea-atlas
 ```
 
