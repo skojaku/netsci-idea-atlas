@@ -1920,11 +1920,12 @@ function spread(v, orig, lo0, hi0) {           // scores -> map units over the o
   return Float32Array.from(v, (s, i) => (Number.isFinite(s) ? lo0 + ((s - lo) / w) * (hi0 - lo0) : orig[i]));
 }
 const short = (ts) => ts.join("; ");
-function saxLabels(r) {
+function saxLabels(r, rel = false) {
   const lab = $("sax-lab"), [x, y] = [r.axes[0], r.axes[1]];
   lab.querySelector(".l").textContent = `← ${short(x.neg)}`; lab.querySelector(".r").textContent = `${short(x.pos)} →`;
-  lab.querySelector(".t").textContent = y ? `↑ ${short(y.pos)}` : ""; lab.querySelector(".b").textContent = y ? `↓ ${short(y.neg)}` : "";
-  lab.querySelector(".t").hidden = lab.querySelector(".b").hidden = !y;
+  lab.querySelector(".t").textContent = y ? `↑ ${short(y.pos)}` : rel ? "↑ related to either end" : "";
+  lab.querySelector(".b").textContent = y ? `↓ ${short(y.neg)}` : rel ? "↓ unrelated to both" : "";
+  lab.querySelector(".t").hidden = lab.querySelector(".b").hidden = !y && !rel;
   lab.hidden = false;
 }
 // x, y: {pos, neg} (texts or arrays); k: papers listed at each end; move: false scores and reports without moving
@@ -1949,7 +1950,9 @@ async function poleOf(p) {
 }
 const defOf = async (d) => (!d ? null : d.component != null ? { component: +d.component } : { pos: await poleOf(d.pos), neg: await poleOf(d.neg) });
 const FIELD_LABELS = { names: FIELDS.map(([n]) => n), of: (i) => fieldOfSub[P.sub[i]] ?? FIELDS.length - 1 };
-async function semaxis({ x, y = null, k = 8, move = true, scope = "filter", centre = true, diagnose = true } = {}) {
+// view (one axis): "relevance" (default): x = similarity to pos - to neg, y = similarity to pos + to neg, so papers
+// unrelated to both poles sink to the bottom instead of piling up in the middle; "map": y = the map's own y
+async function semaxis({ x, y = null, k = 8, move = true, scope = "filter", centre = true, diagnose = true, view = "relevance" } = {}) {
   if (!x) throw new Error("give at least x: {pos, neg} or {component: j}");
   const job = Jobs.add(`Semantic axes${move ? "" : " (a trial: nothing moves)"}`);
   let rep;
@@ -1960,16 +1963,26 @@ async function semaxis({ x, y = null, k = 8, move = true, scope = "filter", cent
     rep = await window.SemAxis.report({ x: X, y: Y, k, ids: scope === "filter" && filter ? filter.ids : null, labels: FIELD_LABELS, centre, diagnose });
     job.done(rep.axes.map((a) => `${a.axis}: sd ${a.stats.sd}`).join(", "));
   } catch (e) { job.fail(e.message); throw e; }
-  const { scores, ...plain } = rep;
+  const { scores, sides, ...plain } = rep;
   if (move) {
     const xr = [cx - 0.4 * ext, cx + 0.4 * ext], yr = [cy - 0.4 * ext, cy + 0.4 * ext];   // 80% of the map's extent: stays in view
-    const NX = spread(scores.x, ORIG.X, ...xr), NY = scores.y ? spread(scores.y, ORIG.Y, ...yr) : Float32Array.from(ORIG.Y);
-    sax = { x, y, report: plain };
+    const rel = !scores.y && view !== "map" && sides && sides.x;
+    let NX, NY;
+    if (rel) {
+      const sp = sides.x.pos, sn = sides.x.neg;
+      NX = spread(Float32Array.from(sp, (a, i) => a - sn[i]), ORIG.X, ...xr);
+      NY = spread(Float32Array.from(sp, (a, i) => a + sn[i]), ORIG.Y, ...yr);
+    } else {
+      NX = spread(scores.x, ORIG.X, ...xr); NY = scores.y ? spread(scores.y, ORIG.Y, ...yr) : Float32Array.from(ORIG.Y);
+    }
+    sax = { x, y, report: plain, rel: !!rel };
     await moveTo(NX, NY);
-    saxLabels(plain); $("sax-reset").disabled = false;
+    saxLabels(plain, !!rel); $("sax-reset").disabled = false;
     if (comparing) compare();
-    plain.layout = `x: score on axis x (left: ${short(plain.axes[0].neg)}; right: ${short(plain.axes[0].pos)}); `
-      + (scores.y ? `y: score on axis y (down: ${short(plain.axes[1].neg)}; up: ${short(plain.axes[1].pos)})` : "y: the map's own layout");
+    plain.layout = rel
+      ? `x: similarity to ${short(plain.axes[0].pos)} minus similarity to ${short(plain.axes[0].neg)} (left: ${short(plain.axes[0].neg)}; right: ${short(plain.axes[0].pos)}); y: relevance, the two similarities summed (top: related to either pole; bottom: unrelated to both)`
+      : `x: score on axis x (left: ${short(plain.axes[0].neg)}; right: ${short(plain.axes[0].pos)}); `
+        + (scores.y ? `y: score on axis y (down: ${short(plain.axes[1].neg)}; up: ${short(plain.axes[1].pos)})` : "y: the map's own layout");
   }
   return plain;
 }
@@ -2268,7 +2281,7 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
       state: { does: "what the user sees: conditions, comparison, semantic axes, marks, the part of the map on screen, the last chat lines", quiet: true, run: () => state() },
       semaxis: { does: "semantic axes: score every paper on axes described in words (cos with mean(pos texts) - mean(neg texts)) and move the papers there: x left = neg, right = pos; y down = neg, up = pos. The reply says whether the axis is any good (see pair.md, 'Reading an axis'): randomPoles (what random title pairs give: spread and field share like a real axis, so those do not show meaning), wording (does the order survive one text per pole), fields (which fields sit at each end; eta2 = how much the fields explain), poleScores (pos > 0, neg < 0), poleSimilarityCentred, top/bottom (simPos/simNeg tell 'between' from 'unrelated'), along (papers at 5-95%), corr_xy",
         args: { x: "{pos, neg}: each a text, texts separated by ';', a list, or papers (\"papers: SET\", e.g. \"papers: author Olaf Sporns\", \"papers: box\"; or {papers: SET or [ids]}: their mean embedding); or {component: j}: the data's j-th principal axis (see components)",
-          y: "optional, as x", k: "papers listed at each end (8)", move: "false: a trial, nothing moves (true)", centre: "subtract the corpus' mean embedding before scoring (true)", diagnose: "random-pole baseline and wording stability (true)" },
+          y: "optional, as x", view: "one axis: \"relevance\" (default; y = similarity to either pole, so unrelated papers sink to the bottom) or \"map\" (y = the map's own y)", k: "papers listed at each end (8)", move: "false: a trial, nothing moves (true)", centre: "subtract the corpus' mean embedding before scoring (true)", diagnose: "random-pole baseline and wording stability (true)" },
         run: (a) => semaxis(a || {}), say: (a, r) => `semantic axes${a && a.move === false ? " (a trial)" : ""}: ${r.axes.map((x) => `${x.axis} = ${x.neg.join("; ")} ↔ ${x.pos.join("; ")}`).join(", ")}` },
       components: { does: "the data's own axes: the first m principal directions of the papers' embeddings, each with the papers and fields at both ends (name it from them) and its share of the variance. Place the papers on one with semaxis {x: {component: j}}",
         args: { m: "how many (5)", k: "papers at each end (5)" }, quiet: true,
@@ -2384,10 +2397,15 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
       }
     }
     function pair(p) { if (port) return; port = +p || 8790; show("wait"); loop(); }
+    // first the browser-extension way (nothing to run on the computer); the terminal relay behind a button, and the
+    // page asks the relay for work only once that is chosen
+    $("pair-ext-copy").textContent = `This page (Idea Atlas) has tools for agents. First read ${PAIR_DOC} (from "From a browser extension" on, and "Reading an axis"). Then use the tools by running JavaScript in this page: await window.atlas.tools.help() lists them, await window.atlas.tools.call(name, args) runs one. Tell me what you find.`;
     $("pair-copy").textContent = `Read ${PAIR_DOC} and pair with my Idea Atlas page.`;
-    tag.onclick = () => { pop.hidden = !pop.hidden; pair(8790); };
+    tag.onclick = () => { pop.hidden = !pop.hidden; };
+    $("pair-term").onclick = () => { $("pair-term-box").hidden = false; $("pair-term").hidden = true; pair(8790); };
+    $("pair-ext-btn").onclick = () => navigator.clipboard?.writeText($("pair-ext-copy").textContent);
     $("pair-copy-btn").onclick = () => navigator.clipboard?.writeText($("pair-copy").textContent);
-    $("pair-stop").onclick = () => { port = 0; show("off"); pop.hidden = true; };
+    $("pair-stop").onclick = () => { port = 0; show("off"); pop.hidden = true; $("pair-term-box").hidden = true; $("pair-term").hidden = false; };
     document.addEventListener("click", (e) => { if (!pop.hidden && !pop.contains(e.target) && e.target !== tag) pop.hidden = true; });
     show("off");
     if (qs.get("pair")) pair(qs.get("pair"));

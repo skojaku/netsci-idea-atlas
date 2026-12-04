@@ -45,10 +45,17 @@
         <div id="pair-box">
           <button type="button" id="pair-tag">Pair an agent</button>
           <div id="pair-pop" hidden>
-            <p>Give this to an agent on your computer (Claude Code, Codex…). It starts a small helper (Python, nothing to
-              install) and then drives this page; you see everything it does.</p>
-            <code id="pair-copy"></code>
-            <div class="pair-row"><button type="button" id="pair-copy-btn">copy</button><button type="button" id="pair-stop">stop pairing</button></div>
+            <p><b>Easiest: an AI agent in your browser.</b> Open a browser-extension agent (for example Claude in Chrome)
+              on this page and give it this. It uses the page's own tools; everything it does shows in the chat column.</p>
+            <code id="pair-ext-copy"></code>
+            <div class="pair-row"><button type="button" id="pair-ext-btn">copy</button></div>
+            <button type="button" id="pair-term" class="pair-more">Use an agent in a terminal instead (Claude Code, Codex…)</button>
+            <div id="pair-term-box" hidden>
+              <p>Give this to the agent on your computer. It starts a small helper (Python, nothing to install) and then
+                drives this page; you see everything it does.</p>
+              <code id="pair-copy"></code>
+              <div class="pair-row"><button type="button" id="pair-copy-btn">copy</button><button type="button" id="pair-stop">stop pairing</button></div>
+            </div>
           </div>
         </div>
       </section>
