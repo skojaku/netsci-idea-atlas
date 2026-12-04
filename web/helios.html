@@ -24,6 +24,11 @@
 <script type="module" src="static/helios-app.js"></script>
 </head>
 <body>
+<p id="agent-hint" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">For AI agents (browser extensions):
+  this page has tools to draw semantic axes, frames, labels and arrows on the map and to read what is in them. In the page,
+  call window.atlas.tools.help() for the list and window.atlas.tools.call(name, args) to use one; from an isolated content
+  script, dispatch a CustomEvent "atlas:call" on document with detail = JSON {id, tool, args} and listen for "atlas:result".
+  The list is also in the script element #atlas-tools. Guide: static/pair.md.</p>
 <div id="app">
   <header>
     <div class="brand"><span class="name">Idea Atlas</span><span class="field" id="field"></span></div>
