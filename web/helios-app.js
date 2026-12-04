@@ -349,7 +349,7 @@ function drawOverlay() {
     ctx.globalAlpha = 1;
   }
   // region names: the level whose regions are about 150-400 px apart at this zoom
-  if (REGIONS.length && showRegions) {
+  if (REGIONS.length && showRegions && !sax) {   // region names belong to the map's own layout
     const [ax] = mapToScreen(0, 0, M), [bx] = mapToScreen(0.1, 0, M), pxPerUnit = Math.abs(bx - ax) * 10;
     const levels = [...new Set(REGIONS.map((g) => g.level))].sort();
     let level = levels[0];
@@ -382,6 +382,7 @@ function drawOverlay() {
   }
 }
 let showRegions = true;
+let sax = null;      // {x, y, report} while the papers sit on semantic axes (below)
 const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { drawOverlay(); placeInsp(); }); };
 helios.on(EVENTS.CAMERA_MOVE, redraw);
 helios.on(EVENTS.RESIZE, redraw);
@@ -1883,8 +1884,111 @@ function flash(msg) { Jobs.note("flash", msg); setTimeout(() => Jobs.note("flash
 
 // ------------------------------------------------------------------ scripting surface (console / agents)
 window.atlasDebug = { mapToScreen: (x, y) => mapToScreen(x, y), screenToMap, GX, GY };
+// ------------------------------------------------------------------ semantic axes: the papers moved to their scores
+// semaxis.js scores every paper on an axis described in words (cos with mean(pos texts) - mean(neg texts)). Here the
+// papers move there: x = the score on axis x (left: neg, right: pos), y = on axis y (down: neg, up: pos), or the
+// map's own y when there is one axis. The 0.5th-99.5th percentile of the scores spans 80% of the map's extent.
+// GX, GY (the package's grid arrays) are changed in place, so selection, boxes and decoding follow the new layout.
+const ORIG = { X: Float32Array.from(GX), Y: Float32Array.from(GY) };
+let saxAnim = 0;
+function writePositions() {
+  net.withBufferAccess(() => {
+    const pos = net.getNodeAttributeBuffer("_helios_visuals_position").view;
+    for (let i = 0; i < N; i++) { const [x, y] = toWorld(GX[i], GY[i]); pos[3 * i] = x; pos[3 * i + 1] = y; }
+  });
+  helios.visuals?.markPositionsDirty?.(); helios.scheduler?.requestGeometry?.(); helios.scheduler?.requestRender?.();
+}
+function moveTo(NX, NY, ms = 900) {
+  cancelAnimationFrame(saxAnim);
+  const X0 = Float32Array.from(GX), Y0 = Float32Array.from(GY), t0 = performance.now();
+  return new Promise((res) => {
+    const frame = () => {
+      const t = Math.min(1, (performance.now() - t0) / ms), e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      for (let i = 0; i < N; i++) { GX[i] = X0[i] + (NX[i] - X0[i]) * e; GY[i] = Y0[i] + (NY[i] - Y0[i]) * e; }
+      writePositions(); redraw();
+      if (t < 1) { saxAnim = requestAnimationFrame(frame); return; }
+      P.rebuildGrid(); res();
+    };
+    frame();
+  });
+}
+function spread(v, orig, lo0, hi0) {           // scores -> map units over the original extent; NaN: where the paper was
+  const f = Array.from(v).filter(Number.isFinite).sort((a, b) => a - b);
+  const lo = f[Math.floor(0.005 * f.length)], hi = f[Math.max(0, Math.ceil(0.995 * f.length) - 1)], w = hi - lo || 1;
+  return Float32Array.from(v, (s, i) => (Number.isFinite(s) ? lo0 + ((s - lo) / w) * (hi0 - lo0) : orig[i]));
+}
+const short = (ts) => ts.join("; ");
+function saxLabels(r) {
+  const lab = $("sax-lab"), [x, y] = [r.axes[0], r.axes[1]];
+  lab.querySelector(".l").textContent = `← ${short(x.neg)}`; lab.querySelector(".r").textContent = `${short(x.pos)} →`;
+  lab.querySelector(".t").textContent = y ? `↑ ${short(y.pos)}` : ""; lab.querySelector(".b").textContent = y ? `↓ ${short(y.neg)}` : "";
+  lab.querySelector(".t").hidden = lab.querySelector(".b").hidden = !y;
+  lab.hidden = false;
+}
+// x, y: {pos, neg} (texts or arrays); k: papers listed at each end; move: false scores and reports without moving
+// anything (to try candidate axes); scope "filter": stats and ends over the papers the conditions leave
+async function semaxis({ x, y = null, k = 8, move = true, scope = "filter" } = {}) {
+  if (!x) throw new Error("give at least x: {pos, neg}");
+  const job = Jobs.add(`Semantic axes${move ? "" : " (a trial: nothing moves)"}`);
+  let rep;
+  try {
+    job.set("embedding the pole texts in your browser");
+    rep = await window.SemAxis.report({ x, y, k, ids: scope === "filter" && filter ? filter.ids : null });
+    job.done(rep.axes.map((a) => `${a.axis}: sd ${a.stats.sd}`).join(", "));
+  } catch (e) { job.fail(e.message); throw e; }
+  const { scores, ...plain } = rep;
+  if (move) {
+    const xr = [cx - 0.4 * ext, cx + 0.4 * ext], yr = [cy - 0.4 * ext, cy + 0.4 * ext];   // 80% of the map's extent: stays in view
+    const NX = spread(scores.x, ORIG.X, ...xr), NY = scores.y ? spread(scores.y, ORIG.Y, ...yr) : Float32Array.from(ORIG.Y);
+    sax = { x, y, report: plain };
+    await moveTo(NX, NY);
+    saxLabels(plain); $("sax-reset").disabled = false;
+    if (comparing) compare();
+    plain.layout = `x: score on axis x (left: ${short(plain.axes[0].neg)}; right: ${short(plain.axes[0].pos)}); `
+      + (scores.y ? `y: score on axis y (down: ${short(plain.axes[1].neg)}; up: ${short(plain.axes[1].pos)})` : "y: the map's own layout");
+  }
+  return plain;
+}
+async function semaxisReset() {
+  if (!sax) return false;
+  sax = null; $("sax-lab").hidden = true; $("sax-reset").disabled = true;
+  await moveTo(ORIG.X, ORIG.Y);
+  if (comparing) compare();
+  return true;
+}
+// the panel
+{
+  const form = $("sax"), out = $("sax-out");
+  const def = (n, p) => ($(n).value.trim() && $(p).value.trim() ? { neg: $(n).value, pos: $(p).value } : null);
+  const li = (r) => `<li><button type="button" data-i="${r.idx}">${esc(r.title || `paper ${r.idx}`)}</button>${r.year ? ` (${r.year})` : ""} <span class="sc">${r.score.toFixed(3)}</span></li>`;
+  function show(r) {
+    out.innerHTML = r.axes.map((a) => {
+      const bad = a.poleScores.filter((p) => (p.pole === "pos" ? p.score <= 0 : p.score >= 0));
+      return `<h4>${a.axis}: ${esc(short(a.neg))} ↔ ${esc(short(a.pos))}</h4>
+        <div>spread (sd) ${a.stats.sd} · poles' similarity ${a.poleSimilarity}${a.poleSimilarity > 0.97 ? ' <span class="warn">(the two ends say almost the same)</span>' : ""}</div>
+        ${bad.length ? `<div class="warn">lands on the wrong side: ${bad.map((p) => esc(p.text)).join("; ")}</div>` : ""}
+        <div>most toward <i>${esc(short(a.pos))}</i>:</div><ol>${a.top.slice(0, 5).map(li).join("")}</ol>
+        <div>most toward <i>${esc(short(a.neg))}</i>:</div><ol>${a.bottom.slice(0, 5).map(li).join("")}</ol>`;
+    }).join("") + (r.corr_xy !== undefined && Math.abs(r.corr_xy) > 0.8 ? `<div class="warn">x and y correlate (${r.corr_xy}): the two axes measure much the same</div>` : "");
+    out.querySelectorAll("button[data-i]").forEach((b) => (b.onclick = () => openPaper(+b.dataset.i)));
+  }
+  $("sax-open").onclick = () => { form.hidden = !form.hidden; if (!form.hidden) $("sax-xn").focus(); };
+  $("sax-x").onclick = () => { form.hidden = true; };
+  $("sax-reset").onclick = () => semaxisReset();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const x = def("sax-xn", "sax-xp");
+    if (!x) { out.innerHTML = '<div class="warn">Fill in both ends of x.</div>'; return; }
+    $("sax-go").disabled = true; out.textContent = "embedding the texts and scoring the papers…";
+    try { show(await semaxis({ x, y: def("sax-yn", "sax-yp") })); }
+    catch (err) { out.innerHTML = `<div class="warn">${esc(err.message)}</div>`; }
+    finally { $("sax-go").disabled = false; }
+  };
+}
+
 window.atlas = {
   helios, network: net, package: P,
+  semaxis, semaxisReset, get semaxisState() { return sax && sax.report; },
   setA: (kind, q = "") => { Object.assign(sets.A, { kind, q, label: null }); sets.A.sync(); return compare(); },
   setB: (kind, q = "") => { Object.assign(sets.B, { kind, q, label: null }); sets.B.sync(); return compare(); },
   compare, compareOff, setYear, setDots, colourBy, talk, act, get lastPlan() { return lastPlan; },
@@ -1933,7 +2037,7 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
       regionOf = new Int16Array(N);
       for (let i = 0; i < N; i++) {
         let best = 0, bd = Infinity;
-        for (let r = 0; r < REG1.length; r++) { const dx = GX[i] - REG1[r].x, dy = GY[i] - REG1[r].y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = r; } }
+        for (let r = 0; r < REG1.length; r++) { const dx = ORIG.X[i] - REG1[r].x, dy = ORIG.Y[i] - REG1[r].y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = r; } }
         regionOf[i] = best;
       }
     }
@@ -1950,6 +2054,7 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
     chain: chain.map((st, k) => ({ step: k + 1, id: st.id, type: st.type, what: stepName(st), left: st.left })),
     comparing, sets: comparing ? { A: nameOf(sets.A), B: nameOf(sets.B), scoped: scoped && filterName(scoped) } : null,
     year: yearCut >= yMax ? "all" : yearCut, dots: dotCount, colour: colourMode,
+    semaxis: sax ? { layout: sax.report.layout, axes: sax.report.axes.map((a) => ({ axis: a.axis, pos: a.pos, neg: a.neg })) } : null,
     selected: marked.SELECTED.length, highlighted: marked.HIGHLIGHTED.length,
     target: target && { kind: target.kind, q: target.q, n: target.members?.length },
     log: Array.from(talkLog.querySelectorAll(".msg")).slice(-8).map((m) => ({ who: m.classList.contains("user") ? "user" : m.classList.contains("acts") ? "map" : "assistant", text: m.innerText })),
@@ -1965,6 +2070,9 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
       ids: (a) => (filter ? filter.ids.slice(0, (a && a.limit) || 1000) : marked.SELECTED.concat(marked.HIGHLIGHTED).slice(0, (a && a.limit) || 1000)),
       paper: (i) => fetch(`/api/paper/${+i}`).then((r) => r.json()),
       say: (text) => { talkLine("assistant agent", md(String(text))); return true; },   // the agent writes into the chat column
+      // semantic axes: {x: {pos, neg}, y?: {pos, neg}, k?, move?: true}; move false = a trial (scores, ends; nothing moves)
+      semaxis: (a) => semaxis(a || {}),
+      semaxis_reset: () => semaxisReset(),
     };
     const PAIR_DOC = new URL("static/pair.md", location.href).href;
     const tag = $("pair-tag"), pop = $("pair-pop");

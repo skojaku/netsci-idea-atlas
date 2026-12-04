@@ -178,12 +178,13 @@
 
   // ---------------------------------------------------------------- coded papers: 2-D neighbours
   // A blank point is decoded from the coded papers around it (uncoded papers have no embedding here).
-  function buildGrid() {
+  // keep = true: the points' current X, Y (the same arrays: the map moved them, e.g. to semantic axes), else the package's
+  function buildGrid(keep = false) {
     const dv = new DataView(P.pts.buffer), G = 512;
-    const X = new Float32Array(P.N), Y = new Float32Array(P.N);
+    const X = keep ? P.grid.X : new Float32Array(P.N), Y = keep ? P.grid.Y : new Float32Array(P.N);
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (let i = 0; i < P.N; i++) {
-      X[i] = dv.getFloat32(12 * i, true); Y[i] = dv.getFloat32(12 * i + 4, true);
+      if (!keep) { X[i] = dv.getFloat32(12 * i, true); Y[i] = dv.getFloat32(12 * i + 4, true); }
       if (!P.coded[i]) continue;
       x0 = Math.min(x0, X[i]); x1 = Math.max(x1, X[i]); y0 = Math.min(y0, Y[i]); y1 = Math.max(y1, Y[i]);
     }
@@ -752,6 +753,7 @@
     if (!(await ready)) return realFetch(url, init);
     try { return await api(s, init); } catch (e) { return json({ detail: e.message }, 500); }
   };
+  P.rebuildGrid = () => buildGrid(true);   // after the map moved the points (helios-app.js, semantic axes)
   window.atlasPackage = P;
   window.atlasReady = ready;     // resolves true once a package is open (false: a server answers /api)
 })();
