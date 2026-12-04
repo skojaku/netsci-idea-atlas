@@ -49,9 +49,11 @@ def main(a):
         d = Path(d)
         shutil.copytree(WEB, d / "static", ignore=shutil.ignore_patterns("index.html", "helios.html"))
         (d / "static/config.js").write_text(f"window.ATLAS_CONFIG = {json.dumps(conf, indent=1)};\n")
-        for page in ("index.html", "helios.html"):      # pages at the root; they read static/*
+        # pages at the root; they read static/*. The front page (the Space's App tab) is the helios app;
+        # the first app stays at classic.html
+        for src, page in (("helios.html", "index.html"), ("helios.html", "helios.html"), ("index.html", "classic.html")):
             # a version on every static file the page loads, so browsers do not mix old CSS with new JS
-            html = re.sub(r'(src|href)="(static/[^"?]+\.(?:js|css))"', rf'\1="\2?v={stamp}"', (WEB / page).read_text())
+            html = re.sub(r'(src|href)="(static/[^"?]+\.(?:js|css))"', rf'\1="\2?v={stamp}"', (WEB / src).read_text())
             (d / page).write_text(html)
         (d / "README.md").write_text(SPACE_README.format(data=a.data))
         api.upload_folder(repo_id=a.space, repo_type="space", folder_path=str(d),
