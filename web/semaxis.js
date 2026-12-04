@@ -10,8 +10,13 @@
 //               science atlas the scores correlate 0.98 with the exact ones; the QQQ atlas: 0.9999.
 //
 // API (window.SemAxis): load() -> header; embed(text) -> Float32Array(8192) pooled as the papers are;
-//   axis({pos: [..], neg: [..]}) -> {a, ...}; scores(axis) -> Float32Array(N) (NaN: no embedding);
-//   report({x, y, ids, k}) -> what an agent reads to judge the axes (see below)
+//   axis({pos, neg} | {component: j}) -> {a, ...}; scores(axis, {centre}) -> Float32Array(N) (NaN: no embedding);
+//   report({x, y, ids, k, labels}) -> what an agent reads to judge the axes (see below);
+//   components({m, k}) -> the data's own principal axes, with the papers at their ends
+//
+// A pole is texts, or papers ({ids, label}: the mean of their embeddings). Scores are taken with the corpus'
+// mean embedding subtracted (cos(e - mu, a)): every embedding shares a large common direction, which made poles
+// look alike (raw cosine 0.8-0.9) and pulled scores toward 0.
 "use strict";
 
 window.SemAxis = (() => {
@@ -85,45 +90,84 @@ window.SemAxis = (() => {
     }
     return embCache.get(key);
   }
-  const list = (x) => (Array.isArray(x) ? x : String(x || "").split(/[;\n]/)).map((s) => String(s).trim()).filter(Boolean);
   const dot = (u, v) => { let s = 0; for (let i = 0; i < u.length; i++) s += u[i] * v[i]; return s; };
+  const r4 = (x) => +(+x).toFixed(4);
+  // a pole: texts ("a; b" or a list), or papers ({ids, label}: the mean of their embeddings, from the file)
+  const list = (x) => (Array.isArray(x) ? x : x && typeof x === "object" ? [x] : String(x || "").split(/[;\n]/))
+    .map((s) => (s && typeof s === "object" ? s : String(s).trim())).filter((s) => s && (typeof s !== "object" || (s.ids && s.ids.length)));
+  const nameOf = (e) => (typeof e === "string" ? e : e.label || `${e.ids.length} papers`);
 
-  // {pos, neg} -> the axis vector and its projection on the PCA basis
+  // |z| of every paper (its centred embedding's length in the basis), once
+  let znorm = null;
+  async function zNorms() {
+    const F = await load();
+    if (!znorm) {
+      znorm = new Float32Array(F.N);
+      for (let i = 0; i < F.N; i++) { let s = 0; for (let k = 0, r = i * F.K; k < F.K; k++) s += F.codes[r + k] * F.codes[r + k]; znorm[i] = F.scale[i] * Math.sqrt(s); }
+    }
+    return znorm;
+  }
+  // papers -> the mean of their embeddings (mu + W mean(z))
+  async function meanOfPapers(ids) {
+    const F = await load(), zb = new Float64Array(F.K);
+    let n = 0;
+    for (const i of ids) { if (!F.norm[i]) continue; n++; for (let k = 0, r = i * F.K; k < F.K; k++) zb[k] += F.codes[r + k] * F.scale[i]; }
+    if (!n) throw new Error("none of these papers has an embedding");
+    const v = Float32Array.from(F.mean);
+    for (let d = 0; d < F.D; d++) { let s = 0; for (let k = 0, r = d * F.K; k < F.K; k++) s += F.W[r + k] * zb[k]; v[d] += s / n; }
+    return { v, n };
+  }
+  const project = (F, a) => { const ak = new Float32Array(F.K); for (let d = 0; d < F.D; d++) { const v = a[d]; if (v) for (let k = 0, r = d * F.K; k < F.K; k++) ak[k] += F.W[r + k] * v; } return ak; };
+
+  // {pos, neg} (texts or papers), or {component: j} (the data's own j-th principal direction) -> the axis
   async function axis(def) {
-    const F = await load(), pos = list(def.pos), neg = list(def.neg);
-    if (!pos.length || !neg.length) throw new Error("an axis needs at least one text at each pole (pos and neg)");
-    const E = async (ts) => Promise.all(ts.map((t) => embed(t)));
+    const F = await load();
+    if (def && def.component != null) {
+      const j = +def.component;
+      if (!(j >= 1 && j <= F.K)) throw new Error(`component: 1 to ${F.K}`);
+      const ak = new Float32Array(F.K); ak[j - 1] = 1;
+      return { component: j, pos: [`component ${j} +`], neg: [`component ${j} -`], ak, an: 1, base: 0, aCentered: ak, poleScores: [], inBasis: 1 };
+    }
+    const pos = list(def.pos), neg = list(def.neg);
+    if (!pos.length || !neg.length) throw new Error("an axis needs at least one text (or papers) at each pole (pos and neg)");
+    const E = async (ts) => { const out = []; for (const t of ts) out.push(typeof t === "string" ? await embed(t) : { ...(await meanOfPapers(t.ids)), papers: true }); return out; };
     const [ep, en] = [await E(pos), await E(neg)];          // one after the other: one GPU
     const mp = new Float32Array(F.D), mn = new Float32Array(F.D);
     for (const e of ep) for (let d = 0; d < F.D; d++) mp[d] += e.v[d] / ep.length;
     for (const e of en) for (let d = 0; d < F.D; d++) mn[d] += e.v[d] / en.length;
     const a = mp.map((v, d) => v - mn[d]), an = Math.sqrt(dot(a, a));
-    const ak = new Float32Array(F.K);
-    for (let d = 0; d < F.D; d++) { const v = a[d]; if (v) for (let k = 0, r = d * F.K; k < F.K; k++) ak[k] += F.W[r + k] * v; }
-    const cosv = (e) => dot(e, a) / Math.sqrt(dot(e, e)) / an;
+    const ak = project(F, a);
+    const cp = mp.map((v, d) => v - F.mean[d]), cn = mn.map((v, d) => v - F.mean[d]);
+    const cos = (u, v) => dot(u, v) / Math.sqrt(dot(u, u) * dot(v, v));
+    const cosv = (e) => cos(e.map((x, d) => x - F.mean[d]), a);      // a pole's own (centred) score
     return {
-      pos, neg, a, an, ak, base: dot(F.mean, a),
-      // how far apart the poles are (cos of the two means: near 1 = the poles say almost the same thing)
-      poleSimilarity: +(dot(mp, mn) / Math.sqrt(dot(mp, mp) * dot(mn, mn))).toFixed(4),
-      // each pole text's own score: positive texts should score > 0, negative < 0
-      poleScores: [...pos.map((t, k) => ({ pole: "pos", text: t, score: +cosv(ep[k].v).toFixed(4), tokens: ep[k].nTokens })),
-                   ...neg.map((t, k) => ({ pole: "neg", text: t, score: +cosv(en[k].v).toFixed(4), tokens: en[k].nTokens }))],
+      pos: pos.map(nameOf), neg: neg.map(nameOf), entries: { pos, neg, ep, en }, a, an, ak, base: dot(F.mean, a),
+      // how far apart the poles are: cos of the two means (raw; near 1 = the same thing) and once the corpus mean is
+      // taken off (centred: what the scores see; below ~0.5 the poles point different ways)
+      poleSimilarity: r4(cos(mp, mn)), poleSimilarityCentred: r4(cos(cp, cn)),
+      apk: project(F, cp), ank: project(F, cn), apn: Math.sqrt(dot(cp, cp)), ann: Math.sqrt(dot(cn, cn)),
+      // each pole entry's own score: positive ones should score > 0, negative < 0
+      poleScores: [...pos.map((t, k) => ({ pole: "pos", text: nameOf(t), score: r4(cosv(ep[k].v)), ...(ep[k].nTokens ? { tokens: ep[k].nTokens } : { papers: ep[k].n }) })),
+                   ...neg.map((t, k) => ({ pole: "neg", text: nameOf(t), score: r4(cosv(en[k].v)), ...(en[k].nTokens ? { tokens: en[k].nTokens } : { papers: en[k].n }) }))],
       // the share of the axis the papers' basis can see (the rest does not move any paper)
-      inBasis: +(Math.sqrt(dot(ak, ak)) / an).toFixed(3),
+      inBasis: r4(Math.sqrt(dot(ak, ak)) / an),
     };
   }
 
-  // every paper's cos(e, a); NaN where a paper has no embedding. Yields to the page every 50k papers.
-  async function scores(ax) {
-    const F = await load(), out = new Float32Array(F.N), K = F.K, ak = ax.ak, c = F.codes;
+  // every paper's score; NaN where a paper has no embedding. centre (default): cos(e - mu, a), the corpus' shared
+  // direction taken off; else cos(e, a). ids: score only these (others NaN). Yields to the page every 50k papers.
+  async function scores(ax, { centre = true, ids = null } = {}) {
+    const F = await load(), zn = centre ? await zNorms() : null, out = new Float32Array(F.N).fill(NaN), K = F.K, ak = ax.ak, c = F.codes;
+    const one = (i) => {
+      if (!F.norm[i]) return NaN;
+      let z = 0;
+      for (let k = 0, r = i * K; k < K; k++) z += c[r + k] * ak[k];
+      return centre ? (zn[i] ? (F.scale[i] * z) / (zn[i] * ax.an) : NaN) : (ax.base + F.scale[i] * z) / (F.norm[i] * ax.an);
+    };
+    if (ids) { for (const i of ids) out[i] = one(i); return out; }
     for (let s = 0; s < F.N; s += 50000) {
       const e = Math.min(F.N, s + 50000);
-      for (let i = s; i < e; i++) {
-        if (!F.norm[i]) { out[i] = NaN; continue; }
-        let z = 0;
-        for (let k = 0, r = i * K; k < K; k++) z += c[r + k] * ak[k];
-        out[i] = (ax.base + F.scale[i] * z) / (F.norm[i] * ax.an);
-      }
+      for (let i = s; i < e; i++) out[i] = one(i);
       await new Promise((r) => setTimeout(r, 0));
     }
     return out;
@@ -133,53 +177,167 @@ window.SemAxis = (() => {
     const a = []; for (const i of ids) if (Number.isFinite(v[i])) a.push(v[i]);
     a.sort((x, y) => x - y);
     const n = a.length, m = a.reduce((x, y) => x + y, 0) / Math.max(n, 1);
-    const q = (p) => (n ? a[Math.min(n - 1, Math.floor(p * n))] : NaN), r = (x) => +x.toFixed(4);
-    return { n, mean: r(m), sd: r(Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / Math.max(n, 1))),
-      p01: r(q(0.01)), p25: r(q(0.25)), median: r(q(0.5)), p75: r(q(0.75)), p99: r(q(0.99)), min: r(a[0]), max: r(a[n - 1]) };
-  }
-  function ends(v, ids, k) {
-    const ok = ids.filter((i) => Number.isFinite(v[i]));
-    if (ok.length > 4 * k + 1000) {             // partial selection: two passes over a threshold instead of a full sort
-      const st = ok.map((i) => v[i]).sort((x, y) => x - y), lo = st[2 * k], hi = st[st.length - 1 - 2 * k];
-      return { top: ok.filter((i) => v[i] >= hi).sort((x, y) => v[y] - v[x]).slice(0, k),
-        bottom: ok.filter((i) => v[i] <= lo).sort((x, y) => v[x] - v[y]).slice(0, k) };
-    }
-    const s = ok.slice().sort((x, y) => v[y] - v[x]);
-    return { top: s.slice(0, k), bottom: s.slice(-k).reverse() };
+    const q = (p) => (n ? a[Math.min(n - 1, Math.floor(p * n))] : NaN);
+    return { n, mean: r4(m), sd: r4(Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / Math.max(n, 1))),
+      p01: r4(q(0.01)), p25: r4(q(0.25)), median: r4(q(0.5)), p75: r4(q(0.75)), p99: r4(q(0.99)), min: r4(a[0]), max: r4(a[n - 1]) };
   }
   function corr(x, y, ids) {
     let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
     for (const i of ids) { const a = x[i], b = y[i]; if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
       n++; sx += a; sy += b; sxx += a * a; syy += b * b; sxy += a * b; }
-    return +((n * sxy - sx * sy) / Math.sqrt((n * sxx - sx * sx) * (n * syy - sy * sy))).toFixed(4);
+    return r4((n * sxy - sx * sy) / Math.sqrt((n * sxx - sx * sx) * (n * syy - sy * sy)));
+  }
+  const sample = (ids, n, seed = 1) => {                // a fixed pseudo-random sample (the same each call)
+    if (ids.length <= n) return ids;
+    const out = [], step = ids.length / n;
+    let h = seed;
+    for (let k = 0; k < n; k++) { h = (h * 1103515245 + 12345) & 0x7fffffff; out.push(ids[Math.min(ids.length - 1, Math.floor(k * step + (h % Math.max(1, Math.floor(step)))))]); }
+    return out;
+  };
+
+  // the papers' briefs (title, year), and the k at each end with the same title kept once (duplicate records)
+  async function brief(i) {
+    try { const p = await (await fetch(`/api/paper/${i}`)).json(); return { idx: i, title: p.title || "", year: p.year || null, venue: p.journal || p.venue || "", subfield: p.subfield || "" }; }
+    catch (e) { return { idx: i, title: "", year: null }; }
+  }
+  const normTitle = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  async function uniqueBriefs(order, v, k, extra) {
+    const out = [], seen = new Set();
+    for (const i of order) {
+      if (out.length >= k) break;
+      const b = await brief(i), key = normTitle(b.title);
+      if (key && seen.has(key)) continue;
+      seen.add(key); out.push({ ...b, score: r4(v[i]), ...(extra ? extra(i) : {}) });
+    }
+    return out;
+  }
+  function ends(v, ids, m) {                             // the m highest and lowest, without a full sort
+    const ok = ids.filter((i) => Number.isFinite(v[i]));
+    if (ok.length > 4 * m + 1000) {
+      const st = sample(ok, 20000).map((i) => v[i]).sort((x, y) => x - y), q = Math.min(0.49, (3 * m) / ok.length);
+      let lo = st[Math.floor(q * st.length)], hi = st[Math.ceil((1 - q) * st.length) - 1];
+      let top = ok.filter((i) => v[i] >= hi), bottom = ok.filter((i) => v[i] <= lo);
+      if (top.length < m || bottom.length < m) { const s = ok.slice().sort((x, y) => v[y] - v[x]); top = s.slice(0, m); bottom = s.slice(-m); }
+      return { top: top.sort((x, y) => v[y] - v[x]).slice(0, m), bottom: bottom.sort((x, y) => v[x] - v[y]).slice(0, m) };
+    }
+    const s = ok.slice().sort((x, y) => v[y] - v[x]);
+    return { top: s.slice(0, m), bottom: s.slice(-m).reverse() };
+  }
+  // papers spread along the axis (not only its extremes): one near each of these quantiles
+  async function along(v, ids, qs = [0.05, 0.25, 0.5, 0.75, 0.95]) {
+    const ok = sample(ids.filter((i) => Number.isFinite(v[i])), 50000).sort((x, y) => v[x] - v[y]);
+    const out = [];
+    for (const q of qs) { const i = ok[Math.min(ok.length - 1, Math.floor(q * ok.length))]; if (i != null) out.push({ quantile: q, ...(await brief(i)), score: r4(v[i]) }); }
+    return out;
+  }
+  // the mean score of each field (labels: {names, of: i -> label index}); eta2: the share of the scores' variance
+  // the fields explain (0: the axis cuts across the fields; near 1: it is a field axis)
+  function byField(v, ids, labels) {
+    if (!labels) return null;
+    const n = new Float64Array(labels.names.length), s = new Float64Array(n.length), ss = new Float64Array(n.length);
+    let N = 0, S = 0, SS = 0;
+    for (const i of sample(ids, 100000)) { const x = v[i]; if (!Number.isFinite(x)) continue; const g = labels.of(i); n[g]++; s[g] += x; ss[g] += x * x; N++; S += x; SS += x * x; }
+    const mean = S / N, tot = SS - N * mean * mean;
+    let between = 0;
+    const rows = [];
+    for (let g = 0; g < n.length; g++) if (n[g]) { const m = s[g] / n[g]; between += n[g] * (m - mean) ** 2; if (n[g] >= 100) rows.push({ field: labels.names[g], n: n[g], mean: r4(m) }); }
+    rows.sort((a, b) => b.mean - a.mean);
+    return { eta2: r4(between / (tot || 1)), towardPos: rows.slice(0, 3), towardNeg: rows.slice(-3).reverse() };
+  }
+  // the share of the papers' variance (centred, in the basis) along the axis' direction
+  function explained(F, ak, ids) {
+    const u = ak, un = Math.sqrt(dot(u, u)) || 1;
+    let s = 0, s2 = 0, tot = 0, n = 0;
+    for (const i of ids) {
+      if (!F.norm[i]) continue;
+      let p = 0, t = 0;
+      for (let k = 0, r = i * F.K; k < F.K; k++) { const z = F.codes[r + k]; p += z * u[k]; t += z * z; }
+      p *= F.scale[i] / un; t *= F.scale[i] * F.scale[i];
+      s += p; s2 += p * p; tot += t; n++;
+    }
+    return n ? (s2 / n - (s / n) ** 2) / (tot / n) : NaN;
+  }
+  // random poles: pairs of random paper titles as pole texts, embedded like any pole. Done once (cached): an axis is
+  // only interesting if it beats these
+  let randomAxes = null;
+  async function baseline(n = 10) {
+    if (!randomAxes) randomAxes = (async () => {
+      const F = await load(), out = [];
+      let h = 7;
+      const pick = async () => { for (;;) { h = (h * 1103515245 + 12345) & 0x7fffffff; const i = h % F.N; if (!F.norm[i]) continue; const b = await brief(i); if (b.title && b.title.length > 20) return b.title; } };
+      for (let r = 0; r < n; r++) { const def = { pos: [await pick()], neg: [await pick()] }; out.push({ def, ax: await axis(def) }); }
+      return out;
+    })();
+    randomAxes.catch(() => { randomAxes = null; });
+    return randomAxes;
+  }
+  // how much the papers' order changes with the wording: one axis per (pos entry, neg entry) pair against the full one
+  async function stability(ax, v, ids) {
+    if (!ax.entries) return null;
+    const { ep, en } = ax.entries;
+    if (ep.length < 2 && en.length < 2) return null;
+    const F = await load(), smp = sample(ids, 20000), rs = [];
+    for (let p = 0; p < ep.length && rs.length < 6; p++) for (let q = 0; q < en.length && rs.length < 6; q++) {
+      const a = ep[p].v.map((x, d) => x - en[q].v[d]), one = { ak: project(F, a), an: Math.sqrt(dot(a, a)), base: dot(F.mean, a) };
+      rs.push(corr(await scores(one, { ids: smp }), v, smp));
+    }
+    return { pairs: rs.length, min: r4(Math.min(...rs)), mean: r4(rs.reduce((a, b) => a + b, 0) / rs.length) };
   }
 
-  // the papers' briefs for the ends (title, year) via the package API
-  async function briefs(ids, v) {
-    return Promise.all(ids.map(async (i) => {
-      let p = {};
-      try { p = await (await fetch(`/api/paper/${i}`)).json(); } catch (e) { /* no text */ }
-      return { idx: i, score: +v[i].toFixed(4), title: p.title || "", year: p.year || null, venue: p.journal || p.venue || "" };
-    }));
-  }
-
-  // what an agent reads to judge candidate axes. x, y: {pos, neg} (y optional); ids: the papers to report on
-  // (default: all); k: papers listed at each end. Returns {axes: [...], corr_xy, scores: {x, y}} (scores are not
-  // serialised by the pairing relay: callers drop them).
-  async function report({ x, y = null, ids = null, k = 8 }) {
+  // what an agent reads to judge candidate axes. x, y: {pos, neg} (texts or {ids, label} papers) or {component: j};
+  // ids: the papers to report on (default: all); k: papers listed at each end; labels: {names, of} for byField;
+  // centre (default true); diagnose (default true): random-pole baseline and wording stability.
+  // Returns {axes: [...], corr_xy, scores: {x, y}} (callers drop scores before serialising).
+  async function report({ x, y = null, ids = null, k = 8, labels = null, centre = true, diagnose = true }) {
     const F = await load();
     const sel = ids && ids.length ? ids : Array.from({ length: F.N }, (_, i) => i);
-    const out = { n: sel.length, pool: F.head.pool, approx: F.head.check, axes: [], scores: {} };
+    const smp = sample(sel, 30000);
+    const out = { n: sel.length, pool: F.head.pool, centred: centre, approx: F.head.check, axes: [], scores: {} };
+    // random poles for reference: on this atlas they give the same spread and field structure as axes that read well
+    // (10 title pairs: sd 0.059-0.071, eta2 0.04-0.12), so those numbers cannot tell a good axis from a bad one
+    let rndRef = null;
+    if (diagnose) {
+      const rnd = await baseline(), sds = [], etas = [];
+      for (const r of rnd) { const v = await scores(r.ax, { centre, ids: smp }); sds.push(stats(v, smp).sd); const f = byField(v, smp, labels); if (f) etas.push(f.eta2); }
+      const range = (a) => (a.length ? [r4(Math.min(...a)), r4(Math.max(...a))] : null);
+      rndRef = { poles: rnd.length, sd: range(sds), eta2: range(etas) };
+      out.randomPoles = rndRef;
+    }
     for (const [name, def] of [["x", x], ["y", y]]) {
       if (!def) continue;
-      const ax = await axis(def), v = await scores(ax), e = ends(v, sel, k);
+      const ax = await axis(def), v = await scores(ax, { centre }), e = ends(v, sel, 4 * k);
       out.scores[name] = v;
-      out.axes.push({ axis: name, pos: ax.pos, neg: ax.neg, poleSimilarity: ax.poleSimilarity, poleScores: ax.poleScores,
-        inBasis: ax.inBasis, stats: stats(v, sel), top: await briefs(e.top, v), bottom: await briefs(e.bottom, v) });
+      // each listed paper's (centred) similarity to each pole: a score near 0 can be "between the poles" or "unrelated to
+      // both"; the two similarities tell which
+      const zn = await zNorms();
+      const side = ax.apk ? (i) => {
+        let a = 0, b = 0; for (let kk = 0, r = i * F.K; kk < F.K; kk++) { a += F.codes[r + kk] * ax.apk[kk]; b += F.codes[r + kk] * ax.ank[kk]; }
+        return { simPos: r4((F.scale[i] * a) / (zn[i] * ax.apn)), simNeg: r4((F.scale[i] * b) / (zn[i] * ax.ann)) };
+      } : null;
+      const ev = explained(F, ax.ak, smp);
+      const row = { axis: name, pos: ax.pos, neg: ax.neg, ...(ax.component ? { component: ax.component } : {}),
+        poleSimilarity: ax.poleSimilarity, poleSimilarityCentred: ax.poleSimilarityCentred, poleScores: ax.poleScores, inBasis: ax.inBasis,
+        stats: stats(v, sel), explained: r4(ev),
+        top: await uniqueBriefs(e.top, v, k, side), bottom: await uniqueBriefs(e.bottom, v, k, side), along: await along(v, sel),
+        fields: byField(v, sel, labels) };
+      if (diagnose) row.wording = await stability(ax, v, sel);
+      out.axes.push(row);
     }
     if (out.scores.x && out.scores.y) out.corr_xy = corr(out.scores.x, out.scores.y, sel);
     return out;
   }
 
-  return { load, embed, axis, scores, report, stats, get loaded() { return !!file; } };
+  // the data's own axes: the first m principal directions of the papers' embeddings, each with the papers and fields
+  // at both ends (to name it) and its share of the variance
+  async function components({ m = 5, k = 5, ids = null, labels = null } = {}) {
+    const F = await load();
+    const sel = ids && ids.length ? ids : Array.from({ length: F.N }, (_, i) => i), smp = sample(sel, 30000), out = [];
+    for (let j = 1; j <= Math.min(m, F.K); j++) {
+      const ax = await axis({ component: j }), v = await scores(ax), e = ends(v, sel, 4 * k);
+      out.push({ component: j, explained: r4(explained(F, ax.ak, smp)), top: await uniqueBriefs(e.top, v, k), bottom: await uniqueBriefs(e.bottom, v, k), fields: byField(v, sel, labels) });
+    }
+    return out;
+  }
+
+  return { load, embed, axis, scores, report, components, baseline, stats, get loaded() { return !!file; } };
 })();

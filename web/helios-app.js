@@ -1929,13 +1929,35 @@ function saxLabels(r) {
 }
 // x, y: {pos, neg} (texts or arrays); k: papers listed at each end; move: false scores and reports without moving
 // anything (to try candidate axes); scope "filter": stats and ends over the papers the conditions leave
-async function semaxis({ x, y = null, k = 8, move = true, scope = "filter" } = {}) {
-  if (!x) throw new Error("give at least x: {pos, neg}");
+// a pole entry: text, "papers: SET" (SET_GRAMMAR, e.g. "papers: author Olaf Sporns", "papers: box"), {papers: SET or
+// [ids]} or {ids}: those papers' mean embedding
+async function poleOf(p) {
+  const one = async (t) => {
+    if (t && typeof t === "object" && (t.papers != null || t.ids)) {
+      const src = t.papers ?? t.ids;
+      const ids = Array.isArray(src) ? src.map(Number) : Array.from(await idsOf(src));
+      return { ids, label: t.label || (Array.isArray(src) ? `${ids.length} papers` : `papers: ${src}`) };
+    }
+    const m = String(t).match(/^\s*papers?\s*:\s*(.+)$/i);
+    if (m) { const ids = Array.from(await idsOf(m[1].trim())); return { ids, label: `papers: ${m[1].trim()}` }; }
+    return String(t);
+  };
+  const list = Array.isArray(p) ? p : p && typeof p === "object" ? [p] : String(p ?? "").split(/[;\n]/).map((t) => t.trim()).filter(Boolean);
+  const out = [];
+  for (const t of list) out.push(await one(t));
+  return out;
+}
+const defOf = async (d) => (!d ? null : d.component != null ? { component: +d.component } : { pos: await poleOf(d.pos), neg: await poleOf(d.neg) });
+const FIELD_LABELS = { names: FIELDS.map(([n]) => n), of: (i) => fieldOfSub[P.sub[i]] ?? FIELDS.length - 1 };
+async function semaxis({ x, y = null, k = 8, move = true, scope = "filter", centre = true, diagnose = true } = {}) {
+  if (!x) throw new Error("give at least x: {pos, neg} or {component: j}");
   const job = Jobs.add(`Semantic axes${move ? "" : " (a trial: nothing moves)"}`);
   let rep;
   try {
-    job.set("embedding the pole texts in your browser");
-    rep = await window.SemAxis.report({ x, y, k, ids: scope === "filter" && filter ? filter.ids : null });
+    job.set("embedding the poles in your browser");
+    const [X, Y] = [await defOf(x), await defOf(y)];
+    job.set(diagnose ? "scoring the papers, and checks (random poles, wording, fields)" : "scoring the papers");
+    rep = await window.SemAxis.report({ x: X, y: Y, k, ids: scope === "filter" && filter ? filter.ids : null, labels: FIELD_LABELS, centre, diagnose });
     job.done(rep.axes.map((a) => `${a.axis}: sd ${a.stats.sd}`).join(", "));
   } catch (e) { job.fail(e.message); throw e; }
   const { scores, ...plain } = rep;
@@ -1966,12 +1988,16 @@ async function semaxisReset() {
   function show(r) {
     out.innerHTML = r.axes.map((a) => {
       const bad = a.poleScores.filter((p) => (p.pole === "pos" ? p.score <= 0 : p.score >= 0));
+      const wd = a.wording, fl = a.fields;
       return `<h4>${a.axis}: ${esc(short(a.neg))} ↔ ${esc(short(a.pos))}</h4>
-        <div>spread (sd) ${a.stats.sd} · poles' similarity ${a.poleSimilarity}${a.poleSimilarity > 0.97 ? ' <span class="warn">(the two ends say almost the same)</span>' : ""}</div>
+        ${a.poleSimilarityCentred != null ? `<div>poles' similarity ${a.poleSimilarityCentred} (centred; raw ${a.poleSimilarity})${a.poleSimilarityCentred > 0.8 ? ' <span class="warn">(the two ends say almost the same)</span>' : ""}</div>` : ""}
+        ${wd ? `<div>wording: the order of the papers with one text per pole correlates ${wd.mean} (min ${wd.min}) with the full axis${wd.min < 0.7 ? ' <span class="warn">(it depends on the wording)</span>' : ""}</div>` : ""}
+        ${fl ? `<div>fields toward <i>${esc(short(a.pos))}</i>: ${fl.towardPos.map((f) => esc(f.field)).join(", ")}; toward <i>${esc(short(a.neg))}</i>: ${fl.towardNeg.map((f) => esc(f.field)).join(", ")} (fields explain ${(100 * fl.eta2).toFixed(0)}% of the scores)</div>` : ""}
         ${bad.length ? `<div class="warn">lands on the wrong side: ${bad.map((p) => esc(p.text)).join("; ")}</div>` : ""}
         <div>most toward <i>${esc(short(a.pos))}</i>:</div><ol>${a.top.slice(0, 5).map(li).join("")}</ol>
-        <div>most toward <i>${esc(short(a.neg))}</i>:</div><ol>${a.bottom.slice(0, 5).map(li).join("")}</ol>`;
-    }).join("") + (r.corr_xy !== undefined && Math.abs(r.corr_xy) > 0.8 ? `<div class="warn">x and y correlate (${r.corr_xy}): the two axes measure much the same</div>` : "");
+        <div>most toward <i>${esc(short(a.neg))}</i>:</div><ol>${a.bottom.slice(0, 5).map(li).join("")}</ol>
+        ${a.along ? `<div>along the axis (5%, 25%, 50%, 75%, 95%):</div><ol>${a.along.map(li).join("")}</ol>` : ""}`;
+    }).join("") + (r.randomPoles ? `<div class="note">For reference, ${r.randomPoles.poles} pairs of random paper titles as poles give spread ${r.randomPoles.sd.join("–")} and fields explaining ${r.randomPoles.eta2.map((x) => (100 * x).toFixed(0)).join("–")}%: numbers in that range do not show that an axis means something. Judge it by the papers at the ends and along it, and by whether it survives other wordings.</div>` : "") + (r.corr_xy !== undefined && Math.abs(r.corr_xy) > 0.8 ? `<div class="warn">x and y correlate (${r.corr_xy}): the two axes measure much the same</div>` : "");
     out.querySelectorAll("button[data-i]").forEach((b) => (b.onclick = () => openPaper(+b.dataset.i)));
   }
   $("sax-open").onclick = () => { form.hidden = !form.hidden; if (!form.hidden) $("sax-xn").focus(); };
@@ -2240,9 +2266,13 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
     const TOOLS = {
       help: { does: "this list: every tool, what it does, its arguments", quiet: true, run: () => manifest() },
       state: { does: "what the user sees: conditions, comparison, semantic axes, marks, the part of the map on screen, the last chat lines", quiet: true, run: () => state() },
-      semaxis: { does: "semantic axes: score every paper on axes described in words (cos with mean(pos texts) - mean(neg texts)) and move the papers there: x left = neg, right = pos; y down = neg, up = pos. The reply says whether the axis is any good: poleScores (each pole text on its own axis: pos > 0, neg < 0), poleSimilarity (> 0.97: the ends say the same), stats.sd (spread), top/bottom (papers at each end), corr_xy",
-        args: { x: "{pos, neg}: a text or a list of texts each", y: "optional, {pos, neg}", k: "papers listed at each end (8)", move: "false: a trial, nothing moves (true)" },
+      semaxis: { does: "semantic axes: score every paper on axes described in words (cos with mean(pos texts) - mean(neg texts)) and move the papers there: x left = neg, right = pos; y down = neg, up = pos. The reply says whether the axis is any good (see pair.md, 'Reading an axis'): randomPoles (what random title pairs give: spread and field share like a real axis, so those do not show meaning), wording (does the order survive one text per pole), fields (which fields sit at each end; eta2 = how much the fields explain), poleScores (pos > 0, neg < 0), poleSimilarityCentred, top/bottom (simPos/simNeg tell 'between' from 'unrelated'), along (papers at 5-95%), corr_xy",
+        args: { x: "{pos, neg}: each a text, texts separated by ';', a list, or papers (\"papers: SET\", e.g. \"papers: author Olaf Sporns\", \"papers: box\"; or {papers: SET or [ids]}: their mean embedding); or {component: j}: the data's j-th principal axis (see components)",
+          y: "optional, as x", k: "papers listed at each end (8)", move: "false: a trial, nothing moves (true)", centre: "subtract the corpus' mean embedding before scoring (true)", diagnose: "random-pole baseline and wording stability (true)" },
         run: (a) => semaxis(a || {}), say: (a, r) => `semantic axes${a && a.move === false ? " (a trial)" : ""}: ${r.axes.map((x) => `${x.axis} = ${x.neg.join("; ")} ↔ ${x.pos.join("; ")}`).join(", ")}` },
+      components: { does: "the data's own axes: the first m principal directions of the papers' embeddings, each with the papers and fields at both ends (name it from them) and its share of the variance. Place the papers on one with semaxis {x: {component: j}}",
+        args: { m: "how many (5)", k: "papers at each end (5)" }, quiet: true,
+        run: (a = {}) => window.SemAxis.components({ m: +a.m || 5, k: +a.k || 5, ids: filter ? filter.ids : null, labels: FIELD_LABELS }) },
       semaxis_reset: { does: "the papers back to the map's own layout", run: () => semaxisReset(), say: () => "papers back to the map's layout" },
       frame: { does: "draw a frame (a box) on the map, with a label above it. Around papers it follows them when they move (e.g. onto semantic axes)",
         args: { of: `papers: [ids], a set (${SET_GRAMMAR}) or {kind, q}; or {box: [x0, x1, y0, y1]} in map coordinates; or {screen: [left, top, right, bottom]} in px from the map's top-left corner`,
