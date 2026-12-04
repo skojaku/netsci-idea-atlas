@@ -36,7 +36,10 @@ curl -s https://skojaku-idea-atlas.static.hf.space/static/atlas_pair.py -o /tmp/
 python3 /tmp/atlas_pair.py serve            # listens on http://localhost:8790 (--port to change)
 ```
 
-### 2. Ask the user to click "Pair an agent" under the chat box on the page
+### 2. Ask the user to click "Pair an agent" under the chat box, then "Use an agent in a terminal instead"
+
+(The first panel offers a browser-extension agent; the page asks the relay for work only after the second click,
+or when opened as `helios.html?pair=8790`.)
 
 Then check:
 
@@ -144,7 +147,9 @@ a = mean(positive pole) - mean(negative pole), and every paper is scored by cos(
 it leans to the positive end, below 0 to the negative one. (The corpus mean is taken off first: every embedding
 shares a large common direction, which otherwise makes any two poles look alike.) With `move` (the default) the
 papers then move: x = the score on axis x (left: `neg`, right: `pos`), y = the score on axis y (down: `neg`, up:
-`pos`), or the map's own y when there is only x. `"move": false` is a trial: you get the report, nothing moves.
+`pos`). With only x, y is relevance by default (`"view": "relevance"`): x = similarity to `pos` minus
+similarity to `neg`, y = the two summed, so papers unrelated to both poles sink to the bottom instead of piling up
+in the middle (a hairball); `"view": "map"` keeps the map's own y. `"move": false` is a trial: you get the report, nothing moves.
 
 ```
 curl -s localhost:8790/cmd -d '{"cmd": "semaxis", "args": {"x": {"pos": "machine learning", "neg": "statistical physics"}, "move": false}}'

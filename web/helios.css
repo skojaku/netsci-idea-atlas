@@ -359,7 +359,7 @@ body .helios-quick-controls[data-theme="light"] { --helios-quick-accent: var(--t
 #pair-pop { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 70; width: 100%; min-width: 300px; padding: 14px 16px; border-radius: 10px;
   background: var(--paper); box-shadow: 0 14px 40px rgba(60,50,40,.16); font-size: 14px; color: var(--ui-dark); }
 #pair-pop p { margin: 0 0 10px; color: var(--ui); }
-#pair-copy { display: block; padding: 8px 10px; border: 1px solid var(--tan-pale); border-radius: 6px; font: 13px/1.45 ui-monospace, Menlo, monospace; color: var(--ui-dark); user-select: all; }
+#pair-copy, #pair-ext-copy { display: block; padding: 8px 10px; border: 1px solid var(--tan-pale); border-radius: 6px; font: 13px/1.45 ui-monospace, Menlo, monospace; color: var(--ui-dark); user-select: all; }
 .pair-row { display: flex; gap: 8px; margin-top: 10px; }
 .pair-row button { border: 1px solid var(--tan-pale); border-radius: 6px; background: none; color: var(--ui); padding: 4px 12px; cursor: pointer; font-size: 14px; }
 .pair-row button:hover { border-color: var(--tan); }
@@ -435,3 +435,6 @@ body .helios-quick-controls[data-theme="light"] { --helios-quick-accent: var(--t
   padding: 2px 6px; border-radius: 5px; pointer-events: none; max-width: 30%; }
 #sax-lab .l { left: 170px; top: 50%; } #sax-lab .r { right: 12px; top: 50%; text-align: right; }
 #sax-lab .t { top: 14px; left: 170px; }   /* top left: the conditions box holds the top right */ #sax-lab .b { bottom: 34px; left: 50%; transform: translateX(-50%); }
+#pair-pop .pair-more { margin-top: 12px; border: none; background: none; padding: 0; color: var(--ui); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+#pair-term-box { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--tan-pale); }
+#pair-ext-copy { max-height: 9em; overflow: auto; }

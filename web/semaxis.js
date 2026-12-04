@@ -307,6 +307,11 @@ window.SemAxis = (() => {
       if (!def) continue;
       const ax = await axis(def), v = await scores(ax, { centre }), e = ends(v, sel, 4 * k);
       out.scores[name] = v;
+      // every paper's similarity to each pole (centred), for the relevance layout: x = simPos - simNeg, y = simPos + simNeg
+      if (ax.apk) {
+        out.sides = out.sides || {};
+        out.sides[name] = { pos: await scores({ ak: ax.apk, an: ax.apn, base: 0 }, { centre: true }), neg: await scores({ ak: ax.ank, an: ax.ann, base: 0 }, { centre: true }) };
+      }
       // each listed paper's (centred) similarity to each pole: a score near 0 can be "between the poles" or "unrelated to
       // both"; the two similarities tell which
       const zn = await zNorms();
