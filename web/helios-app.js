@@ -1948,7 +1948,7 @@ async function poleOf(p) {
   for (const t of list) out.push(await one(t));
   return out;
 }
-const defOf = async (d) => (!d ? null : d.component != null ? { component: +d.component } : { pos: await poleOf(d.pos), neg: await poleOf(d.neg) });
+const defOf = async (d) => (!d ? null : d.factor != null ? { factor: +d.factor, m: +d.m || 8 } : d.component != null ? { component: +d.component } : { pos: await poleOf(d.pos), neg: await poleOf(d.neg) });
 const FIELD_LABELS = { names: FIELDS.map(([n]) => n), of: (i) => fieldOfSub[P.sub[i]] ?? FIELDS.length - 1 };
 // view (one axis): "relevance" (default): x = similarity to pos - to neg, y = similarity to pos + to neg, so papers
 // unrelated to both poles sink to the bottom instead of piling up in the middle; "map": y = the map's own y
@@ -2036,6 +2036,41 @@ async function semaxisReset() {
       } catch (e) { box.innerHTML = `<div class="warn">${esc(e.message)}</div>`; delete d.dataset.done; }
     }));
   }
+  // the data's own axes (PCA, or varimax-rotated factors): each with the papers at both ends; a click puts it on x or y
+  async function dataAxes(kind) {
+    const box = $("sax-data-out"), b1 = $("sax-pca"), b2 = $("sax-fa");
+    b1.disabled = b2.disabled = true; box.innerHTML = `<i>${kind === "pca" ? "principal components" : "factors (varimax)"} of the papers' embeddings…</i>`;
+    try {
+      const r = kind === "pca" ? (await window.atlas.tools.call("components", { m: 6, k: 4 }, "panel")).components : (await window.atlas.tools.call("factors", { m: 8, k: 4 }, "panel")).factors;
+      const name = kind === "pca" ? "component" : "factor";
+      box.innerHTML = r.map((c, n) => {
+        const j = c.component ?? c.factor, fl = c.fields;
+        return `<details${n === 0 ? " open" : ""}><summary>${name} ${j} · ${(100 * c.explained).toFixed(1)}% of the variance${fl ? ` · ${esc(fl.towardNeg[0]?.field || "")} ↔ ${esc(fl.towardPos[0]?.field || "")}` : ""}</summary><div class="sax-d">
+          <div>− end:</div><ol>${c.bottom.slice(0, 3).map(li).join("")}</ol><div>+ end:</div><ol>${c.top.slice(0, 3).map(li).join("")}</ol>
+          <div class="sax-row"><button type="button" data-on="x" data-j="${j}">on x</button><button type="button" data-on="y" data-j="${j}">on y</button><button type="button" data-name="${j}">name the ends</button></div>
+          <div class="sax-nm"></div></div></details>`;
+      }).join("") + `<div class="note">The spectrum is flat (each direction holds a few % of the variance): these are some of many directions, not the field's structure.</div>`;
+      box.querySelectorAll("button[data-i]").forEach((b) => (b.onclick = () => openPaper(+b.dataset.i)));
+      const defOfJ = (j) => (kind === "pca" ? { component: j } : { factor: j, m: 8 });
+      box.querySelectorAll("button[data-on]").forEach((b) => (b.onclick = async () => {
+        const j = +b.dataset.j, cur = sax ? { x: sax.x, y: sax.y } : {};
+        const args = b.dataset.on === "x" ? { x: defOfJ(j), y: cur.y && cur.x ? cur.y : null } : { x: cur.x || defOfJ(j === 1 ? 2 : 1), y: defOfJ(j) };
+        b.disabled = true;
+        try { show(await semaxis({ ...args, diagnose: false }), args); } catch (e) { $("sax-out").innerHTML = `<div class="warn">${esc(e.message)}</div>`; } finally { b.disabled = false; }
+      }));
+      box.querySelectorAll("button[data-name]").forEach((b) => (b.onclick = async () => {
+        const c = r.find((x) => (x.component ?? x.factor) === +b.dataset.name), nm = b.closest(".sax-d").querySelector(".sax-nm");
+        b.disabled = true; nm.innerHTML = "<i>reading…</i>";
+        try {
+          const one = async (rows, side) => `<div><i>${side}</i> end: ${esc((await window.atlas.tools.call("describe", { of: rows.map((p) => p.idx), k: 0 }, "panel")).text)}</div>`;
+          nm.innerHTML = (await one(c.bottom, "−")) + (await one(c.top, "+"));
+        } catch (e) { nm.innerHTML = `<div class="warn">${esc(e.message)}</div>`; b.disabled = false; }
+      }));
+    } catch (e) { box.innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
+    finally { b1.disabled = b2.disabled = false; }
+  }
+  $("sax-pca").onclick = () => dataAxes("pca");
+  $("sax-fa").onclick = () => dataAxes("fa");
   $("sax-open").onclick = () => { form.hidden = !form.hidden; if (!form.hidden) $("sax-xn").focus(); };
   $("sax-x").onclick = () => { form.hidden = true; };
   $("sax-reset").onclick = () => semaxisReset();
@@ -2332,6 +2367,11 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
         args: { m: "how many (5)", k: "papers at each end (5)" }, quiet: true,
         run: async (a = {}) => ({ components: await window.SemAxis.components({ m: +a.m || 5, k: +a.k || 5, ids: filter ? filter.ids : null, labels: FIELD_LABELS }),
           next: "name each end: describe {of: [the idx of its top (or bottom) papers]}; lay the papers on one: semaxis {x: {component: j}}" }) },
+      factors: { does: "factor analysis of the papers' embeddings, in the browser: the first m principal directions rotated by varimax so that each factor is easier to name (the same space as components, cut differently). Each factor with the papers and fields at both ends and its share of the variance. Place the papers on one with semaxis {x: {factor: j, m}}",
+        args: { m: "how many factors (8; 2-30)", k: "papers at each end (5)" }, quiet: true,
+        run: async (a = {}) => ({ factors: await window.SemAxis.factors({ m: +a.m || 8, k: +a.k || 5, ids: filter ? filter.ids : null, labels: FIELD_LABELS }),
+          next: "name each end: describe {of: [the idx of its top (or bottom) papers]}; lay the papers on one: semaxis {x: {factor: j, m}}",
+          note: "computed on the papers' stored 256-dimension summary (the semaxis file, already in the browser): no embeddings to download" }) },
       semaxis_reset: { does: "the papers back to the map's own layout", run: () => semaxisReset(), say: () => "papers back to the map's layout" },
       frame: { does: "draw a frame (a box) on the map, with a label above it. Around papers it follows them when they move (e.g. onto semantic axes)",
         args: { of: `papers: [ids], a set (${SET_GRAMMAR}) or {kind, q}; or {box: [x0, x1, y0, y1]} in map coordinates; or {screen: [left, top, right, bottom]} in px from the map's top-left corner`,
