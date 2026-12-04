@@ -10,6 +10,25 @@ screen, and every tool that changes the page writes one line into the chat colum
 There are two ways in: **from inside the browser** (an agent in a browser extension) or **from the user's
 computer** (the pairing relay below). The tools and their arguments are the same.
 
+## How to explore (start here)
+
+The map already knows what its clusters are about; ask it before you guess.
+
+1. **`components`** `{m: 5}`: the main directions along which the papers differ, with the papers and fields at both
+   ends. This is the data's own answer to "what are the axes here?"; begin with it rather than with axes you invent.
+2. **`describe`**: what a group of papers is about. The page's small model reads the mean of the papers' embeddings
+   and writes a topic, as it does when the user draws a loop (shift-drag, the lasso). Use it on the ends of a
+   component (`{of: [idx of its top papers]}`), on a cluster you framed (`{of: "f1"}`), on the user's loop
+   (`{of: "box"}`), or on a point of the map (`{of: {x, y}}`). `as: "title"` or `"questions"` for other angles.
+   It is model output: check it against the `most_cited` titles it returns.
+   **`annotate`** does the frame, the `describe` and the label in one call: `{of: ...}` for one cluster, or
+   `{auto: 4}` to find the 4 densest clusters among the papers on the screen and label each.
+3. **`semaxis`**: then test axes of your own, read the checks ("Reading an axis" below), and name their ends with
+   `describe`.
+4. Show the user: `frame`, `label`, `arrow`, `say`.
+
+Replies of `components` and `semaxis` carry a `next` field with the follow-up call.
+
 ## From a browser extension (the agent runs in the browser)
 
 - In the page's JavaScript: `await window.atlas.tools.help()` lists the tools; `await window.atlas.tools.call(name, args)`
@@ -71,6 +90,8 @@ curl -s localhost:8790/cmd -d '{"cmd": "say", "args": "Masuda moved from epidemi
 | `unstep` | `{id}` | take a condition out by its id (`state.chain`) |
 | `semaxis` | `{x, y, k, move}` | semantic axes: score every paper on axes described in words or by papers, and move the papers there (below) |
 | `semaxis_reset` | | the papers back to the map's own layout |
+| `annotate` | `{of | auto, as, color}` | frame clusters and label them with what the small model says they are about |
+| `describe` | `{of, as, k}` | what a group of papers is about (the lasso's topic): papers, a frame, the user's loop or a point |
 | `components` | `{m, k}` | the data's own axes (principal directions), with the papers and fields at both ends |
 | `frame` | `{of, label, color, fit, dashed, id}` | draw a frame with a label: around papers (where they concentrate), a box in map coordinates, or a box on the screen |
 | `label` | `{text, at, color, size, id}` | write a label at a point: map coordinates, a screen point, a paper, a frame, or papers (their median) |
