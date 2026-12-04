@@ -1979,6 +1979,7 @@ async function semaxis({ x, y = null, k = 8, move = true, scope = "filter", cent
     await moveTo(NX, NY);
     saxLabels(plain, !!rel); $("sax-reset").disabled = false;
     if (comparing) compare();
+    plain.next = "name the ends with describe {of: [idx of the top papers]} (and of the bottom ones); frame a cluster you see and describe it {of: frame id}";
     plain.layout = rel
       ? `x: similarity to ${short(plain.axes[0].pos)} minus similarity to ${short(plain.axes[0].neg)} (left: ${short(plain.axes[0].neg)}; right: ${short(plain.axes[0].pos)}); y: relevance, the two similarities summed (top: related to either pole; bottom: unrelated to both)`
       : `x: score on axis x (left: ${short(plain.axes[0].neg)}; right: ${short(plain.axes[0].pos)}); `
@@ -1998,20 +1999,42 @@ async function semaxisReset() {
   const form = $("sax"), out = $("sax-out");
   const def = (n, p) => ($(n).value.trim() && $(p).value.trim() ? { neg: $(n).value, pos: $(p).value } : null);
   const li = (r) => `<li><button type="button" data-i="${r.idx}">${esc(r.title || `paper ${r.idx}`)}</button>${r.year ? ` (${r.year})` : ""} <span class="sc">${r.score.toFixed(3)}</span></li>`;
-  function show(r) {
-    out.innerHTML = r.axes.map((a) => {
+  // the report a step at a time: the ends first; more papers, the papers along the axis, names for the ends and
+  // the checks open on a click (the checks and the names are computed only then)
+  const det = (title, body, attrs = "") => `<details ${attrs}><summary>${title}</summary><div class="sax-d">${body}</div></details>`;
+  function show(r, args) {
+    out.innerHTML = r.axes.map((a, k) => {
       const bad = a.poleScores.filter((p) => (p.pole === "pos" ? p.score <= 0 : p.score >= 0));
-      const wd = a.wording, fl = a.fields;
       return `<h4>${a.axis}: ${esc(short(a.neg))} ↔ ${esc(short(a.pos))}</h4>
-        ${a.poleSimilarityCentred != null ? `<div>poles' similarity ${a.poleSimilarityCentred} (centred; raw ${a.poleSimilarity})${a.poleSimilarityCentred > 0.8 ? ' <span class="warn">(the two ends say almost the same)</span>' : ""}</div>` : ""}
-        ${wd ? `<div>wording: the order of the papers with one text per pole correlates ${wd.mean} (min ${wd.min}) with the full axis${wd.min < 0.7 ? ' <span class="warn">(it depends on the wording)</span>' : ""}</div>` : ""}
-        ${fl ? `<div>fields toward <i>${esc(short(a.pos))}</i>: ${fl.towardPos.map((f) => esc(f.field)).join(", ")}; toward <i>${esc(short(a.neg))}</i>: ${fl.towardNeg.map((f) => esc(f.field)).join(", ")} (fields explain ${(100 * fl.eta2).toFixed(0)}% of the scores)</div>` : ""}
         ${bad.length ? `<div class="warn">lands on the wrong side: ${bad.map((p) => esc(p.text)).join("; ")}</div>` : ""}
-        <div>most toward <i>${esc(short(a.pos))}</i>:</div><ol>${a.top.slice(0, 5).map(li).join("")}</ol>
-        <div>most toward <i>${esc(short(a.neg))}</i>:</div><ol>${a.bottom.slice(0, 5).map(li).join("")}</ol>
-        ${a.along ? `<div>along the axis (5%, 25%, 50%, 75%, 95%):</div><ol>${a.along.map(li).join("")}</ol>` : ""}`;
-    }).join("") + (r.randomPoles ? `<div class="note">For reference, ${r.randomPoles.poles} pairs of random paper titles as poles give spread ${r.randomPoles.sd.join("–")} and fields explaining ${r.randomPoles.eta2.map((x) => (100 * x).toFixed(0)).join("–")}%: numbers in that range do not show that an axis means something. Judge it by the papers at the ends and along it, and by whether it survives other wordings.</div>` : "") + (r.corr_xy !== undefined && Math.abs(r.corr_xy) > 0.8 ? `<div class="warn">x and y correlate (${r.corr_xy}): the two axes measure much the same</div>` : "");
+        <div>most toward <i>${esc(short(a.pos))}</i>:</div><ol>${a.top.slice(0, 3).map(li).join("")}</ol>
+        <div>most toward <i>${esc(short(a.neg))}</i>:</div><ol>${a.bottom.slice(0, 3).map(li).join("")}</ol>
+        ${det("more papers at each end", `<div>toward <i>${esc(short(a.pos))}</i>:</div><ol start="4">${a.top.slice(3).map(li).join("")}</ol><div>toward <i>${esc(short(a.neg))}</i>:</div><ol start="4">${a.bottom.slice(3).map(li).join("")}</ol>`)}
+        ${a.along ? det("papers along the axis (5%, 25%, 50%, 75%, 95%)", `<ol>${a.along.map(li).join("")}</ol>`) : ""}
+        ${det("what the ends are about (the small model reads them)", "<i>reading…</i>", `data-name="${k}"`)}
+        ${det("checks: is this axis any good?", "<i>computing (random poles, other wordings, fields)…</i>", `data-check="${k}"`)}`;
+    }).join("") + (r.corr_xy !== undefined && Math.abs(r.corr_xy) > 0.8 ? `<div class="warn">x and y correlate (${r.corr_xy}): the two axes measure much the same</div>` : "");
     out.querySelectorAll("button[data-i]").forEach((b) => (b.onclick = () => openPaper(+b.dataset.i)));
+    out.querySelectorAll("details[data-name]").forEach((d) => (d.ontoggle = async () => {
+      if (!d.open || d.dataset.done) return; d.dataset.done = 1;
+      const a = r.axes[+d.dataset.name], box = d.querySelector(".sax-d");
+      try {
+        const one = async (rows, side) => { const x = await window.atlas.tools.call("describe", { of: rows.map((p) => p.idx), as: "topic", k: 0 }, "panel"); return `<div><i>${esc(side)}</i> end: ${esc(x.text)}</div>`; };
+        box.innerHTML = (await one(a.top, short(a.pos))) + (await one(a.bottom, short(a.neg))) + '<div class="note">Model output from the mean of the papers at each end: check it against their titles.</div>';
+      } catch (e) { box.innerHTML = `<div class="warn">${esc(e.message)}</div>`; delete d.dataset.done; }
+    }));
+    out.querySelectorAll("details[data-check]").forEach((d) => (d.ontoggle = async () => {
+      if (!d.open || d.dataset.done) return; d.dataset.done = 1;
+      const box = d.querySelector(".sax-d");
+      try {
+        const full = r.full || (r.full = await window.atlas.tools.call("semaxis", { ...args, move: false, diagnose: true }, "panel"));
+        const a = full.axes[+d.dataset.check], wd = a.wording, fl = a.fields, rp = full.randomPoles;
+        box.innerHTML = `${a.poleSimilarityCentred != null ? `<div>poles' similarity ${a.poleSimilarityCentred} (centred; raw ${a.poleSimilarity})${a.poleSimilarityCentred > 0.7 ? ' <span class="warn">(the two ends say much the same)</span>' : ""}</div>` : ""}
+          ${wd ? `<div>wording: the order of the papers with one text per pole correlates ${wd.mean} (min ${wd.min}) with the full axis${wd.min < 0.7 ? ' <span class="warn">(it depends on the wording)</span>' : ""}</div>` : "<div>wording: give two or three wordings per end (separated by ;) to check this</div>"}
+          ${fl ? `<div>fields toward <i>${esc(short(a.pos))}</i>: ${fl.towardPos.map((f) => esc(f.field)).join(", ")}; toward <i>${esc(short(a.neg))}</i>: ${fl.towardNeg.map((f) => esc(f.field)).join(", ")} (fields explain ${(100 * fl.eta2).toFixed(0)}% of the scores)</div>` : ""}
+          ${rp ? `<div class="note">For reference, ${rp.poles} pairs of random paper titles as poles give spread ${rp.sd.join("–")} and fields explaining ${rp.eta2.map((x) => (100 * x).toFixed(0)).join("–")}%: numbers in that range do not show that an axis means something. Judge it by the papers at the ends and along it, and by whether it survives other wordings.</div>` : ""}`;
+      } catch (e) { box.innerHTML = `<div class="warn">${esc(e.message)}</div>`; delete d.dataset.done; }
+    }));
   }
   $("sax-open").onclick = () => { form.hidden = !form.hidden; if (!form.hidden) $("sax-xn").focus(); };
   $("sax-x").onclick = () => { form.hidden = true; };
@@ -2021,7 +2044,8 @@ async function semaxisReset() {
     const x = def("sax-xn", "sax-xp");
     if (!x) { out.innerHTML = '<div class="warn">Fill in both ends of x.</div>'; return; }
     $("sax-go").disabled = true; out.textContent = "embedding the texts and scoring the papers…";
-    try { show(await semaxis({ x, y: def("sax-yn", "sax-yp") })); }
+    const args = { x, y: def("sax-yn", "sax-yp") };
+    try { show(await semaxis({ ...args, diagnose: false }), args); }
     catch (err) { out.innerHTML = `<div class="warn">${esc(err.message)}</div>`; }
     finally { $("sax-go").disabled = false; }
   };
@@ -2192,6 +2216,27 @@ function addAnn(o) {
   ann.push(o); redraw();
   return annPublic(o);
 }
+// the n densest places among the papers on the screen (those the conditions leave): a 32 x 32 grid of counts,
+// smoothed; the highest cell, then the next one at least 6 cells away, ... Each: the papers of its 3 x 3 cells
+function findClusters(n) {
+  const [x0, x1, y0, y1] = viewBox().box, G = 48, c = new Float64Array(G * G), cell = new Array(G * G);
+  const pool = filter ? filter.ids : null, each = (f) => { if (pool) for (const i of pool) f(i); else for (let i = 0; i < N; i++) f(i); };
+  each((i) => { const gx = Math.floor(((GX[i] - x0) / (x1 - x0)) * G), gy = Math.floor(((GY[i] - y0) / (y1 - y0)) * G);
+    if (gx < 0 || gy < 0 || gx >= G || gy >= G) return; const k = gy * G + gx; c[k]++; (cell[k] = cell[k] || []).push(i); });
+  const sm = new Float64Array(G * G);
+  for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { let t = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < G && yy < G) t += c[yy * G + xx]; } sm[y * G + x] = t; }
+  const out = [], taken = [];
+  for (let r = 0; r < n; r++) {
+    let best = -1, bk = -1;
+    for (let k = 0; k < G * G; k++) { const x = k % G, y = (k / G) | 0; if (sm[k] > best && !taken.some(([tx, ty]) => Math.max(Math.abs(tx - x), Math.abs(ty - y)) < 6)) { best = sm[k]; bk = k; } }
+    if (bk < 0 || best < 20) break;
+    const bx = bk % G, by = (bk / G) | 0, ids = [];
+    taken.push([bx, by]);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = bx + dx, yy = by + dy; if (xx >= 0 && yy >= 0 && xx < G && yy < G && cell[yy * G + xx]) ids.push(...cell[yy * G + xx]); }
+    out.push(ids);
+  }
+  return out;
+}
 function viewBox() {                            // the part of the map on the screen, map coordinates
   const r = stageRect(), [a, b] = screenToMap(0, r.height), [c, d] = screenToMap(r.width, 0);
   return { box: [a, c, b, d].map((v) => +v.toFixed(4)), screen: [Math.round(r.width), Math.round(r.height)] };
@@ -2285,7 +2330,8 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
         run: (a) => semaxis(a || {}), say: (a, r) => `semantic axes${a && a.move === false ? " (a trial)" : ""}: ${r.axes.map((x) => `${x.axis} = ${x.neg.join("; ")} ↔ ${x.pos.join("; ")}`).join(", ")}` },
       components: { does: "the data's own axes: the first m principal directions of the papers' embeddings, each with the papers and fields at both ends (name it from them) and its share of the variance. Place the papers on one with semaxis {x: {component: j}}",
         args: { m: "how many (5)", k: "papers at each end (5)" }, quiet: true,
-        run: (a = {}) => window.SemAxis.components({ m: +a.m || 5, k: +a.k || 5, ids: filter ? filter.ids : null, labels: FIELD_LABELS }) },
+        run: async (a = {}) => ({ components: await window.SemAxis.components({ m: +a.m || 5, k: +a.k || 5, ids: filter ? filter.ids : null, labels: FIELD_LABELS }),
+          next: "name each end: describe {of: [the idx of its top (or bottom) papers]}; lay the papers on one: semaxis {x: {component: j}}" }) },
       semaxis_reset: { does: "the papers back to the map's own layout", run: () => semaxisReset(), say: () => "papers back to the map's layout" },
       frame: { does: "draw a frame (a box) on the map, with a label above it. Around papers it follows them when they move (e.g. onto semantic axes)",
         args: { of: `papers: [ids], a set (${SET_GRAMMAR}) or {kind, q}; or {box: [x0, x1, y0, y1]} in map coordinates; or {screen: [left, top, right, bottom]} in px from the map's top-left corner`,
@@ -2313,6 +2359,55 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
         run: async (a = {}) => { const of = a.of ?? a.id ?? a; const f = typeof of === "string" ? ann.find((o) => o.id === of && o.kind === "frame") : await frameOfArg(of);
           if (!f) throw new Error(`no frame ${of}`); const box = annBox(f), ids = papersIn(box);
           return { box: box.map((v) => +v.toFixed(4)), n: ids.length, regions: where(ids), most_cited: await titlesOf(mostCited(ids, +a.k || 10)) }; } },
+      annotate: { does: "annotate clusters: frame a group of papers, ask the page's small model what it is about (as describe), and write the answer as the frame's label. With `auto: n` it finds the n densest clusters among the papers on the screen and annotates each",
+        args: { of: "papers, a frame id, a box, the user's loop (\"box\"), as describe's `of`", auto: "instead of `of`: how many clusters to find on the screen (1-8)", as: "title (default, short) or topic", color: "the frames' colour (red)" },
+        say: (a, r) => `annotated ${r.clusters.length} cluster${r.clusters.length === 1 ? "" : "s"}: ${r.clusters.map((c) => `“${c.label}”`).join(", ")}`,
+        run: async (a = {}) => {
+          const as = a.as === "topic" ? "topic" : "title", groups = [];
+          if (a.auto) groups.push(...findClusters(Math.max(1, Math.min(8, +a.auto || 3))));
+          else groups.push(a.of ?? a.papers ?? a.ids);
+          if (!groups.length) throw new Error("no clusters among the papers on the screen");
+          const out = [];
+          for (const g of groups) {
+            const existing = typeof g === "string" ? ann.find((o) => o.id === g && o.kind === "frame") : null;
+            const f = existing ? annPublic(existing) : await TOOLS.frame.run({ of: g, color: a.color, label: "…" });
+            const d = await TOOLS.describe.run({ of: Array.isArray(g) ? g : f.id, as, k: 5 });   // a found cluster: its own papers
+            const label = d.text.replace(/[*_#`]+/g, "").replace(/^["“”'\s]+|["“”'\s.]+$/g, "").split(/\n/)[0].slice(0, 70);
+            const o = ann.find((x) => x.id === f.id);
+            if (o) { o.label = label; redraw(); }
+            out.push({ frame: f.id, label, n: d.n, text: d.text, most_cited: d.most_cited });
+          }
+          return { clusters: out, note: "labels are the small model's reading of the mean of the papers: check them against most_cited" };
+        } },
+      describe: { does: "what a group of papers is about, as the page does when the user draws a loop: the small model reads the mean of their embeddings and writes a topic (or a title, or the questions they ask). Opens the window on the map (the user sees it) and waits for the text. Use it to name clusters, the ends of an axis or a component, or a frame",
+        args: { of: "papers: a set (\"author ...\", \"title ...\", \"box\" = the loop the user drew), a frame id (the papers inside it now), {box: [x0, x1, y0, y1]}, {screen: [l, t, r, b]}, [ids], or {x, y}: a point of the map",
+          as: "topic (default), title or questions", k: "most-cited titles to list as well (8)" },
+        say: (a) => `describing ${typeof a?.of === "string" ? a.of : "papers"}`,
+        run: async (a = {}) => {
+          const of = a.of ?? a.papers ?? a.ids ?? a, as = a.as || "topic";
+          if (!PRESET_NAME[as] || as === "custom" || as === "abstract") throw new Error("as: topic, title or questions");
+          let ids = null;
+          if (of && typeof of === "object" && !Array.isArray(of) && of.x != null && of.y != null) { preset = as; openPoint(+of.x, +of.y); }
+          else {
+            const frame = typeof of === "string" ? ann.find((o) => o.id === of && o.kind === "frame") : null;
+            if (frame) ids = papersIn(annBox(frame));
+            else if (Array.isArray(of)) ids = of.map(Number);
+            else { const f = await frameOfArg(of); ids = f.box ? papersIn(f.box) : Array.from(f.ids); }
+            if (!ids.length) throw new Error("no papers there");
+            preset = as;
+            selectTopic(typeof of === "string" ? of : `${ids.length.toLocaleString()} papers`, ids);
+          }
+          const t = target, key = promptKey(), t0 = Date.now();
+          while (!t.cache.has(key)) {
+            if (target !== t) throw new Error("the window was closed or replaced before the text was written");
+            if (Date.now() - t0 > 600000) throw new Error("no text after 10 minutes");
+            await new Promise((r) => setTimeout(r, 300));
+          }
+          const hit = t.cache.get(key);
+          return { n: ids ? ids.length : null, as, text: clean(hit.text).trim(), mixed: hit.info?.n ?? null,
+            ...(ids ? { most_cited: await titlesOf(mostCited(ids, +a.k || 8)) } : { neighbors: (hit.info?.neighbors || []).slice(0, 8).map((p) => p.title) }),
+            note: "model output from the mean of the papers: a summary to check against the titles, not a quotation" };
+        } },
       highlight: { does: "colour papers brick red over a pale map (no condition is added; `clear: true` takes the colour off)",
         args: { papers: "[ids] or a set (as frame's of)", clear: "true: none" },
         run: async (a = {}) => { const ids = a.clear ? [] : Array.from(await idsOf(a.papers ?? a.q ?? a.ids)); mark(ids, "HIGHLIGHTED"); return { n: ids.length }; },
@@ -2343,6 +2438,7 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
     };
     function manifest() {
       return { page: "Idea Atlas: a map of papers, one dot per paper; map coordinates are the package's (see state().view)",
+        start: "Exploring what the map holds: 1) components {m: 5}: the main directions along which the papers differ; 2) name what you find with describe: the ends of a component (describe {of: [idx of its top papers]}), a cluster you frame (describe {of: \"f1\"}), the loop the user drew (describe {of: \"box\"}); annotate {auto: 4} frames and labels the densest clusters on the screen in one go; the page's small model writes the topic from the mean of the papers, as the user's lasso (shift-drag) does; 3) then test your own axes with semaxis and name their ends with describe too. Read pair.md 'Reading an axis' before trusting an axis.",
         call: "window.atlas.tools.call(name, args) -> Promise of the result; or document.dispatchEvent(new CustomEvent('atlas:call', {detail: JSON.stringify({id, tool, args})})) and listen for 'atlas:result' (detail: JSON {id, ok, result | error}); or the pairing relay (see static/pair.md)",
         tools: Object.entries(TOOLS).map(([name, t]) => ({ name, does: t.does, args: t.args || {} })) };
     }
@@ -2350,7 +2446,7 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
       const t = TOOLS[name];
       if (!t) throw new Error(`unknown tool ${name}; one of ${Object.keys(TOOLS).join(", ")}`);
       const r = await t.run(args);
-      if (!t.quiet) { try { talkLine("acts agent", esc(t.say ? t.say(args, r) : `${name} ${at(args)}`)); } catch (e) { /* the log line is a courtesy */ } }
+      if (!t.quiet && via !== "panel") { try { talkLine("acts agent", esc(t.say ? t.say(args, r) : `${name} ${at(args)}`)); } catch (e) { /* the log line is a courtesy */ } }
       return r;
     }
     window.atlas.tools = { list: () => manifest(), help: () => manifest(), call: callTool,
@@ -2399,7 +2495,7 @@ if (qs.get("a")) { Object.assign(sets.A, { kind: "words", q: qs.get("a") }); Obj
     function pair(p) { if (port) return; port = +p || 8790; show("wait"); loop(); }
     // first the browser-extension way (nothing to run on the computer); the terminal relay behind a button, and the
     // page asks the relay for work only once that is chosen
-    $("pair-ext-copy").textContent = `This page (Idea Atlas) has tools for agents. First read ${PAIR_DOC} (from "From a browser extension" on, and "Reading an axis"). Then use the tools by running JavaScript in this page: await window.atlas.tools.help() lists them, await window.atlas.tools.call(name, args) runs one. Tell me what you find.`;
+    $("pair-ext-copy").textContent = `This page (Idea Atlas) has tools for agents. First read ${PAIR_DOC} (from "From a browser extension" on, and "Reading an axis"). Then use the tools by running JavaScript in this page: await window.atlas.tools.help() lists them (begin with its \"start\" note), await window.atlas.tools.call(name, args) runs one. To learn what a cluster is about, use describe (what my lasso does). Tell me what you find.`;
     $("pair-copy").textContent = `Read ${PAIR_DOC} and pair with my Idea Atlas page.`;
     tag.onclick = () => { pop.hidden = !pop.hidden; };
     $("pair-term").onclick = () => { $("pair-term-box").hidden = false; $("pair-term").hidden = true; pair(8790); };

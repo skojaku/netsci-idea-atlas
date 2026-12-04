@@ -438,3 +438,7 @@ body .helios-quick-controls[data-theme="light"] { --helios-quick-accent: var(--t
 #pair-pop .pair-more { margin-top: 12px; border: none; background: none; padding: 0; color: var(--ui); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 #pair-term-box { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--tan-pale); }
 #pair-ext-copy { max-height: 9em; overflow: auto; }
+#sax-out details { margin-top: 6px; }
+#sax-out summary { cursor: pointer; color: var(--ui); }
+#sax-out summary:hover { color: var(--ui-dark); }
+#sax-out .sax-d { padding: 4px 0 2px 12px; }
