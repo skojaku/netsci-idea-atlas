@@ -66,8 +66,9 @@ curl -s localhost:8790/cmd -d '{"cmd": "say", "args": "Masuda moved from epidemi
 | `act` | `{do, ...}` | one map action as the chat does it: `find`, `select`, `compare`, `compare_off`, `reset`, `years`, `dots`, `colour`, `open` |
 | `filter` | `{kind, q}` | add a condition (`kind`: `words`, `titles`, `author`, `years`); no `q`: clear every condition |
 | `unstep` | `{id}` | take a condition out by its id (`state.chain`) |
-| `semaxis` | `{x, y, k, move}` | semantic axes: score every paper on axes described in words, and move the papers there (below) |
+| `semaxis` | `{x, y, k, move}` | semantic axes: score every paper on axes described in words or by papers, and move the papers there (below) |
 | `semaxis_reset` | | the papers back to the map's own layout |
+| `components` | `{m, k}` | the data's own axes (principal directions), with the papers and fields at both ends |
 | `frame` | `{of, label, color, fit, dashed, id}` | draw a frame with a label: around papers (where they concentrate), a box in map coordinates, or a box on the screen |
 | `label` | `{text, at, color, size, id}` | write a label at a point: map coordinates, a screen point, a paper, a frame, or papers (their median) |
 | `arrow` | `{from, to, text, color, id}` | draw an arrow between two points (as `label`'s `at`), e.g. from one frame to another |
@@ -135,35 +136,83 @@ same kind is there (author Masuda, then author Holme: their joint papers); `act 
 condition of the same kind, as the chat does. Removing a step recomputes the map from the
 rest. Tell the user what you did in the chat column with `say`, briefly.
 
-## Semantic axes: lay the papers out on axes you describe in words
+## Semantic axes: lay the papers out on axes you describe
 
-An axis is two ends (poles), each one or more short texts. The page embeds the texts with the same model as the
-papers (in the browser), takes a = mean(positive texts) - mean(negative texts), and scores every paper by
-cos(paper, a): above 0 leans to the positive end, below 0 to the negative one. With `move` (the default) the
+An axis has two ends (poles). A pole is one or more short texts, or a set of papers. The page embeds the texts
+with the same model as the papers (in the browser); a pole of papers is the mean of their embeddings. The axis is
+a = mean(positive pole) - mean(negative pole), and every paper is scored by cos(paper - corpus mean, a): above 0
+it leans to the positive end, below 0 to the negative one. (The corpus mean is taken off first: every embedding
+shares a large common direction, which otherwise makes any two poles look alike.) With `move` (the default) the
 papers then move: x = the score on axis x (left: `neg`, right: `pos`), y = the score on axis y (down: `neg`, up:
 `pos`), or the map's own y when there is only x. `"move": false` is a trial: you get the report, nothing moves.
 
 ```
-curl -s localhost:8790/cmd -d '{"cmd": "semaxis", "args": {"x": {"pos": "empirical analysis of real data", "neg": "mathematical theory and proofs"}, "move": false}}'
-curl -s localhost:8790/cmd -d '{"cmd": "semaxis", "args": {"x": {"pos": "empirical analysis of real data", "neg": "mathematical theory and proofs"},
-                                                            "y": {"pos": ["biology", "medicine"], "neg": ["social media", "online communities"]}}}'
+curl -s localhost:8790/cmd -d '{"cmd": "semaxis", "args": {"x": {"pos": "machine learning", "neg": "statistical physics"}, "move": false}}'
+curl -s localhost:8790/cmd -d '{"cmd": "semaxis", "args": {"x": {"pos": "papers: author Olaf Sporns", "neg": "papers: author Alessandro Vespignani"}, "move": false}}'
+curl -s localhost:8790/cmd -d '{"cmd": "semaxis", "args": {"x": {"pos": ["opinion polarization in online social networks", "political polarization"],
+                                                                 "neg": ["cooperation in evolutionary games", "cooperation among individuals"]}}}'
+curl -s localhost:8790/cmd -d '{"cmd": "components", "args": {"m": 5}}'           # the data's own axes
+curl -s localhost:8790/cmd -d '{"cmd": "semaxis", "args": {"x": {"component": 1}}}'
 curl -s localhost:8790/cmd -d '{"cmd": "semaxis_reset"}'
 ```
 
-The reply, per axis, tells you whether the axis is any good. Read it before you move the papers or describe them:
+A pole entry can be a text, `"papers: SET"` (any set in the grammar above: `"papers: author Olaf Sporns"`,
+`"papers: title small world"`, `"papers: box"` for the loop the user drew), `{"papers": [ids]}`, or a list of these.
+`{"component": j}` instead of `{pos, neg}` is the data's j-th principal direction (`components` lists them).
 
-- `poleScores`: each pole text's own score on the axis. A positive text should score > 0 and a negative one < 0;
-  one on the wrong side means the texts of that pole disagree.
-- `poleSimilarity`: cosine of the two poles' mean embeddings. Close to 1 (above ~0.97): the two ends say almost
-  the same thing to the model, and the axis is mostly noise.
-- `stats`: the papers' scores (`sd`, percentiles). A small `sd` next to other candidate axes: the papers do not
-  spread along this axis.
-- `top`, `bottom`: the `k` papers (default 8) most toward each end, with title, year and score. Open some with
-  `paper` and check that they are what the pole texts describe; if not, rephrase the poles (more concrete words,
-  several texts per pole) and try again.
-- `corr_xy` (two axes): above ~0.8 in size, x and y measure much the same.
-- `inBasis`: the share of the axis the papers' stored embeddings can see (they are a 256-dimension summary);
-  scores correlate about 0.98 with exact ones.
+### Reading an axis: what the reply tells you, and what it does not
 
-Short noun phrases in the papers' own vocabulary work best ("random graph models", not "papers that are about
-models of random graphs"). With conditions set (`filter`), the stats and ends are taken over the papers left.
+Any pair of poles finds papers that match it at its extremes, so an axis always *looks* meaningful at its ends.
+Measured on this atlas: 10 pairs of random paper titles used as poles give the same spread (`sd` 0.059-0.071) and
+the same share of the scores explained by the fields (4-12%) as axes that read well. The reply includes that
+range (`randomPoles`) so you can see it. Judge an axis by these, in this order:
+
+1. **`top`, `bottom` and `along`.** Read the papers at both ends *and* those along the axis (`along`: the papers at
+   the 5, 25, 50, 75 and 95% points). The extremes are often short or odd titles; the middle shows whether the
+   axis orders the bulk of the papers. Both ends should be what the poles describe. Same-title duplicates are
+   listed once.
+2. **`wording`** (when a pole has two or more entries): the order of the papers with one text per pole, correlated
+   with the full axis. Below ~0.7 the axis is an artefact of the phrasing. Give each pole two or three wordings to
+   get this check.
+3. **`fields`**: the fields with the highest and lowest mean scores, and `eta2`, the share of the scores' variance
+   the fields explain. Check the direction against what you expect (machine learning <-> statistical physics:
+   computer science at one end, physics and mathematics at the other). A high `eta2` means the axis mostly
+   separates fields; a low one means it cuts across them (which can be what you want).
+4. **`poleSimilarityCentred`**: the two poles' cosine after the corpus mean is taken off. On this atlas, axes
+   that failed because of an ambiguous word scored 0.72-0.77, axes that worked 0.59-0.66, and poles made of two
+   authors' papers about 0.2. Above ~0.7: the ends say much the same to the model. (`poleSimilarity` is the raw
+   cosine: high for everything, 0.7-0.9.)
+5. **`poleScores`**: each pole entry's own score; positive entries should score > 0, negative < 0. One on the
+   wrong side disagrees with the rest of its pole.
+6. **`simPos`, `simNeg`** on each listed paper: its similarity to each pole. A score near 0 can mean "between
+   the poles" (both similar) or "unrelated to both" (both low); these tell which.
+7. `corr_xy` (two axes): above ~0.8 in size, x and y measure much the same. `inBasis`: the share of the axis the
+   stored 256-dimension summary of the papers can see; scores correlate about 0.98 with exact ones.
+
+Do not use `sd` (spread) to rank axes: it barely varies between good, bad and random axes.
+
+### Writing poles: what agents found on this atlas
+
+- **Phrases in context, not bare keywords.** Most failures came from ambiguous words: "polarization" pulled in
+  laser and plasma physics, "trust" computational trust models, "evolution" developmental psychology,
+  "structure/topology" power grids and sensor networks, "cognition" papers on reasoning in language models.
+  Write "opinion polarization in online social networks", not "polarization".
+- **Several wordings per pole** (two or three), then read `wording`. One unambiguous phrase is better than a list
+  of loosely related words: every extra word is another way to be misread.
+- **Poles made of papers** anchor the ends in the corpus instead of in the model's reading of a few words:
+  `"papers: author ..."`, `"papers: title ..."`, or a loop the user drew (`"papers: box"`). Comparing two sets of
+  papers this way is the most reliable axis.
+- **Let the data propose axes**: `components` gives the main directions along which the papers differ, with the
+  papers and fields at both ends; name each from them. On this atlas the first three were biomedicine <->
+  control and computer science, graph neural networks <-> medicine, and computational social science <->
+  control-theory mathematics.
+- **Narrow the papers first.** The atlas is broad (lasers, endophthalmitis, VM migration), so network-science
+  axes are diluted. With conditions set (`filter` or `act find`), the stats, ends and checks are taken over the
+  papers left; e.g. add the words condition "network" before projecting.
+- Axes found to work, for reference (pole wordings as tried): statistical physics <-> machine learning;
+  social networks and human behaviour <-> protein interaction and gene regulation (probably the main "who is
+  being studied" axis); brain <-> cities, transport and infrastructure (the brain end leaks to language-model
+  reasoning through "cognition"); theory <-> empirical case study (the empirical end is applied data mining).
+  Half-working: epidemics <-> economics became contagion <-> decision modelling; qualitative <-> computation
+  found a social-psychology cluster (intergroup contact, ethnic diversity, social support), not a method.
+- When you describe an axis to the user, say what you checked (ends, along, wording, fields) and what you did not.
