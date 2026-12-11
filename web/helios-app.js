@@ -742,8 +742,9 @@ host.addEventListener("pointerup", (e) => {
   if (pts.length < 4 || Math.max(...xs) - Math.min(...xs) < 8 || Math.max(...ys) - Math.min(...ys) < 8) return;
   selectLoop(pts.map(([x, y]) => screenToMap(x, y)));
 }, true);
-// the papers a loop may take: while comparing, those of A and B; else those the conditions leave (null: all)
-const loopPool = () => (comparing && cmpPool) ? cmpPool : filter ? filter.ids : null;
+// the papers a loop may take: while comparing, those of A and B; else those the conditions leave (null: all);
+// with the years slider moved, only those up to its year (the dots on show)
+const loopPool = () => { const p = (comparing && cmpPool) ? cmpPool : filter ? filter.ids : null; return yearCut < yMax ? upTo(p) : p; };
 // is (x, y) inside the polygon (even-odd rule)
 function inPoly(x, y, poly) {
   let inside = false;
