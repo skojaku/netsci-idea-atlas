@@ -134,22 +134,29 @@ with sync_playwright() as p:
     if want("chat"):
         reset(); R.start(); pg.wait_for_timeout(500)
         glide(pg, [(160, 316)], steps=15); pg.mouse.click(160, 316)
-        pg.keyboard.type("papers by Hiroki Sayama", delay=55); pg.wait_for_timeout(300); pg.keyboard.press("Enter")
+        pg.keyboard.type("papers by Mark Poliks", delay=55); pg.wait_for_timeout(300); pg.keyboard.press("Enter")
         pg.wait_for_function("document.getElementById('talk-log').innerText.includes('highlighted')", timeout=60000)
         pg.wait_for_timeout(2500)
         R.stop("guide-chat", crop=(0, 0, 1200, 720))
 
     if want("point"):
+        # fewer dots first (the dots slider), so the place clicked is plainly empty; (564, 230) is the
+        # largest gap there after two zoom steps (found by a distance transform of a screenshot)
         reset(); R.start(); pg.wait_for_timeout(500)
-        glide(pg, [(700, 330)], steps=15)
-        for _ in range(3):
-            pg.mouse.wheel(0, -260); pg.wait_for_timeout(200)
-        pg.wait_for_timeout(800)
-        glide(pg, [(690, 322)], steps=8); pg.wait_for_timeout(300); pg.mouse.click(690, 322)
+        sl = pg.locator("#pts-t").bounding_box(); y = sl["y"] + sl["height"] / 2
+        glide(pg, [(sl["x"] + sl["width"] - 6, y)], steps=15); pg.mouse.down()
+        glide(pg, [(sl["x"] + 6 + (sl["width"] - 12) * 0.15, y)], steps=20); pg.mouse.up()
+        pg.evaluate("const t=document.getElementById('pts-t'); t.value=150; t.dispatchEvent(new Event('input')); t.dispatchEvent(new Event('change'))")
+        pg.wait_for_timeout(900)
+        glide(pg, [(564, 229)], steps=15)
+        for _ in range(2):
+            pg.mouse.wheel(0, -260); pg.wait_for_timeout(250)
+        pg.wait_for_timeout(900)
+        glide(pg, [(564, 230)], steps=4); pg.wait_for_timeout(300); pg.mouse.click(564, 230)
         pg.wait_for_timeout(2000)
         pg.wait_for_function("!document.querySelector('.busy-cursor') && !document.body.innerText.includes('Mixing')", timeout=60000)
         pg.wait_for_timeout(2500)
-        R.stop("guide-point", crop=MAP, fps=6)
+        R.stop("guide-point", fps=8)
 
     if want("loop"):
         reset(); R.start(); pg.wait_for_timeout(500)
@@ -187,6 +194,16 @@ with sync_playwright() as p:
         pg.keyboard.type("health", delay=70); pg.wait_for_timeout(300)
         q = pg.locator("#cmp .set[data-s=B] .q").bounding_box(); pg.mouse.move(q["x"] + 30, q["y"] + 15, steps=10); pg.mouse.click(q["x"] + 30, q["y"] + 15)
         pg.keyboard.type("manufacturing", delay=70); pg.wait_for_timeout(300)
+        g = pg.locator("#cmp-go").bounding_box(); pg.mouse.move(g["x"] + 30, g["y"] + 12, steps=10); pg.mouse.click(g["x"] + 30, g["y"] + 12)
+        pg.wait_for_timeout(3000)
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(2200)
+        # a set can also be a span of years: before 2000 vs since 2015
+        glide(pg, [(100, 656)], steps=15); pg.mouse.click(100, 656); pg.wait_for_timeout(700)
+        for s_, y_, v in (("A", "y1", "1999"), ("B", "y0", "2015")):
+            k = pg.locator(f"#cmp .set[data-s={s_}] .kind").bounding_box(); pg.mouse.move(k["x"] + 30, k["y"] + 15, steps=10); pg.mouse.click(k["x"] + 30, k["y"] + 15)
+            pg.select_option(f"#cmp .set[data-s={s_}] .kind", "years"); pg.wait_for_timeout(400)
+            q = pg.locator(f"#cmp .set[data-s={s_}] .{y_}").bounding_box(); pg.mouse.move(q["x"] + 25, q["y"] + 15, steps=10); pg.mouse.click(q["x"] + 25, q["y"] + 15)
+            pg.keyboard.type(v, delay=90); pg.wait_for_timeout(300)
         g = pg.locator("#cmp-go").bounding_box(); pg.mouse.move(g["x"] + 30, g["y"] + 12, steps=10); pg.mouse.click(g["x"] + 30, g["y"] + 12)
         pg.wait_for_timeout(3000)
         pg.keyboard.press("Escape"); pg.wait_for_timeout(2500)
