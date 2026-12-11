@@ -495,9 +495,10 @@ async function members(def, isB) {
       fetch(`/api/${def.kind === "words" ? "word_ids" : "title_ids"}?q=${encodeURIComponent(q)}`).then((r) => r.json()), { quiet: 400 });
   }
   if (def.kind === "author") {
-    const hits = await (await fetch(`/api/authors?q=${encodeURIComponent(q)}`)).json();
-    if (!hits.length) throw new Error(`no author matches “${q}”`);
-    const a = await (await fetch(`/api/author/${hits[0].id}`)).json();
+    // def.id: a person picked from a list (several people can share a name); else the best name match
+    const id = def.id ?? (await (await fetch(`/api/authors?q=${encodeURIComponent(q)}`)).json())[0]?.id;
+    if (id == null) throw new Error(`no author matches “${q}”`);
+    const a = await (await fetch(`/api/author/${id}`)).json();
     def.label = a.name;
     return a.idx;
   }
@@ -1089,7 +1090,7 @@ async function search() {
       if (!hits.length) { res.innerHTML = `<div class="caption">No author matches.</div>`; return; }
       const pick = async (a) => {
         res.innerHTML = `<div class="caption">Finding the papers by ${esc(a.name)}…</div>`;
-        const ids = await applyFilterDef({ kind: "author", q: a.name }); addOpen(false);
+        const ids = await applyFilterDef({ kind: "author", q: a.name, id: a.id }); addOpen(false);
         res.innerHTML = `<div class="res-h">${ids.length.toLocaleString()} papers left, highlighted on the map</div>`;
         setTimeout(() => { res.hidden = true; }, 1500);
       };
