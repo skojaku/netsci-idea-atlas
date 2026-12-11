@@ -31,7 +31,7 @@ function closeVeil() {
 function openVeil(id, focus = "[data-close]") {
   const from = veilFrom || document.activeElement;
   closeVeil();
-  if (id === "guide") $("guide-never").checked = seen();
+  if (id === "guide") { $("guide-never").checked = seen(); showStep(0); }
   veilFrom = from; $(id).hidden = false; $("app").inert = true;
   $(id).querySelector(id === "guide" ? ".veil-go" : focus)?.focus();
 }
@@ -42,6 +42,43 @@ document.addEventListener("click", (e) => {
   if (v && (e.target.closest("[data-close]") || e.target === v && veilDown === v)) closeVeil();
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && closeVeil()) e.stopImmediatePropagation(); });
+// how to use: one step at a time, each with a screen recording (loaded when its step, or the one before, shows)
+const steps = [...document.querySelectorAll("#guide .step")];
+let stepK = 0;
+function showStep(k) {
+  stepK = Math.max(0, Math.min(steps.length - 1, k));
+  steps.forEach((el, i) => {
+    el.hidden = i !== stepK;
+    const img = el.querySelector("img[data-src]");
+    if (img && i <= stepK + 1) { img.src = img.dataset.src; img.removeAttribute("data-src"); }
+  });
+  $("guide-n").textContent = `${stepK + 1} / ${steps.length}`;
+  $("guide-back").disabled = stepK === 0;
+  $("guide-next").textContent = stepK === steps.length - 1 ? "Start" : "Next";
+}
+$("guide-next").onclick = () => (stepK === steps.length - 1 ? closeVeil() : showStep(stepK + 1));
+$("guide-back").onclick = () => showStep(stepK - 1);
+document.addEventListener("keydown", (e) => {
+  if ($("guide").hidden || e.target.closest?.("input, textarea, select")) return;
+  if (e.key === "ArrowRight") { e.preventDefault(); $("guide-next").click(); }
+  if (e.key === "ArrowLeft") { e.preventDefault(); showStep(stepK - 1); }
+});
+// the model downloads while the guide is read: it starts now (not after the atlas opens), and the
+// guide shows how far it is
+function guideModel() {
+  const st = window.AtlasModel?.state, el = $("guide-model");
+  if (!st) { el.hidden = true; return; }
+  const gb = (x) => (x / 1e9).toFixed(2);
+  el.hidden = false;
+  el.innerHTML = st.phase === "download" && st.total
+    ? `Downloading the language model while you read (only the first time): ${gb(st.got)} / ${gb(st.total)} GB<span class="gm-bar"><span style="width:${(100 * st.got / st.total).toFixed(1)}%"></span></span>`
+    : st.phase === "init" ? "Starting the language model on your GPU…"
+    : st.phase === "ready" ? "The language model is ready on your GPU."
+    : st.phase === "error" ? "The language model cannot run in this browser (it needs WebGPU, as in a recent Chrome). The map, search and conditions still work."
+    : "The language model (about 2 GB) downloads while you read.";
+}
+if (window.AtlasModel) { window.AtlasModel.on(guideModel); window.AtlasModel.start().catch(() => {}); }
+guideModel();
 $("guide-open").onclick = () => openVeil("guide");
 $("how-open").onclick = () => openVeil("how");
 if (!seen()) openVeil("guide");
@@ -119,7 +156,10 @@ net.withBufferAccess(() => {
   const rk = net.getNodeAttributeBuffer("rank").view;
   for (let r = 0; r < N; r++) rk[ord[r]] = r;
 });
-yMin = Math.max(yMin, 1999);   // the slider and the year colours start here (older papers: the first colour)
+// the slider and the year colours start here (older papers: the first colour); per atlas: the
+// package's entry in config.js (catalog.json) may set yearMin, else 1999 (network science)
+const pkgConf = ((window.ATLAS_CONFIG || {}).packages || []).find((c) => c.field === P.man.field) || {};
+yMin = Math.max(yMin, pkgConf.yearMin ?? 1999);
 
 const helios = new Helios(net, {
   // plain alpha blending: Helios' default "weighted" mode (where the GPU supports it) draws the nodes
@@ -399,16 +439,25 @@ const sets = { A: { kind: "words", q: "", ids: null }, B: { kind: "words", q: ""
 let lastBox = null;     // all papers in the last box (for "Box")
 for (const el of document.querySelectorAll("#cmp .set")) {
   const s = el.dataset.s, kind = el.querySelector(".kind"), q = el.querySelector(".q");
+  // Years: two year boxes (either may stay empty: "up to" / "from") instead of typing "1990-2005"
+  const yrs = el.querySelector(".yrs"), y0 = el.querySelector(".y0"), y1 = el.querySelector(".y1");
+  for (const y of [y0, y1]) { y.min = yLo; y.max = yMax; }
+  y0.placeholder = yLo; y1.placeholder = yNow;
+  const fromYears = () => { sets[s].q = y0.value || y1.value ? `${y0.value}-${y1.value}` : ""; sets[s].label = null; };
   // no "Box" to pick by hand (a box set by the chat still shows, as a hidden option)
   kind.innerHTML = Object.entries(KINDS).map(([k, v]) => `<option value="${k}"${k === "selection" ? " hidden" : ""}>${v}</option>`).join("");
   const sync = () => {
     kind.value = sets[s].kind; q.value = sets[s].q; q.disabled = sets[s].kind === "selection" || sets[s].kind === "all";
+    const isY = sets[s].kind === "years";
+    q.hidden = isY; yrs.hidden = !isY;
+    if (isY) { const m = (yearsFromText(sets[s].q || "") || "-").split("-"); y0.value = m[0]; y1.value = m[1]; }
     q.placeholder = s === "B" && sets[s].kind === "words" ? "another topic, or empty = all papers" : PH[sets[s].kind];
   };
   sets[s].sync = sync; sync();
   kind.onchange = () => { sets[s].kind = kind.value; if (kind.value === "selection" || kind.value === "all") sets[s].q = ""; sync(); };
   q.oninput = () => { sets[s].q = q.value; sets[s].label = null; };
   q.onkeydown = (e) => { if (e.key === "Enter") { sets[s].q = q.value; compare(); } };
+  for (const y of [y0, y1]) { y.oninput = fromYears; y.onkeydown = (e) => { if (e.key === "Enter") { fromYears(); compare(); } }; }
 }
 
 // What a set can be, as text: the agent writes these and the panel accepts them too.
@@ -492,9 +541,10 @@ async function members(def, isB) {
       fetch(`/api/${def.kind === "words" ? "word_ids" : "title_ids"}?q=${encodeURIComponent(q)}`).then((r) => r.json()), { quiet: 400 });
   }
   if (def.kind === "author") {
-    const hits = await (await fetch(`/api/authors?q=${encodeURIComponent(q)}`)).json();
-    if (!hits.length) throw new Error(`no author matches “${q}”`);
-    const a = await (await fetch(`/api/author/${hits[0].id}`)).json();
+    // def.id: a person picked from a list (several people can share a name); else the best name match
+    const id = def.id ?? (await (await fetch(`/api/authors?q=${encodeURIComponent(q)}`)).json())[0]?.id;
+    if (id == null) throw new Error(`no author matches “${q}”`);
+    const a = await (await fetch(`/api/author/${id}`)).json();
     def.label = a.name;
     return a.idx;
   }
@@ -738,8 +788,9 @@ host.addEventListener("pointerup", (e) => {
   if (pts.length < 4 || Math.max(...xs) - Math.min(...xs) < 8 || Math.max(...ys) - Math.min(...ys) < 8) return;
   selectLoop(pts.map(([x, y]) => screenToMap(x, y)));
 }, true);
-// the papers a loop may take: while comparing, those of A and B; else those the conditions leave (null: all)
-const loopPool = () => (comparing && cmpPool) ? cmpPool : filter ? filter.ids : null;
+// the papers a loop may take: while comparing, those of A and B; else those the conditions leave (null: all);
+// with the years slider moved, only those up to its year (the dots on show)
+const loopPool = () => { const p = (comparing && cmpPool) ? cmpPool : filter ? filter.ids : null; return yearCut < yMax ? upTo(p) : p; };
 // is (x, y) inside the polygon (even-odd rule)
 function inPoly(x, y, poly) {
   let inside = false;
@@ -1086,7 +1137,7 @@ async function search() {
       if (!hits.length) { res.innerHTML = `<div class="caption">No author matches.</div>`; return; }
       const pick = async (a) => {
         res.innerHTML = `<div class="caption">Finding the papers by ${esc(a.name)}…</div>`;
-        const ids = await applyFilterDef({ kind: "author", q: a.name }); addOpen(false);
+        const ids = await applyFilterDef({ kind: "author", q: a.name, id: a.id }); addOpen(false);
         res.innerHTML = `<div class="res-h">${ids.length.toLocaleString()} papers left, highlighted on the map</div>`;
         setTimeout(() => { res.hidden = true; }, 1500);
       };

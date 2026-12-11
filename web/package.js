@@ -638,8 +638,11 @@
       // one word must match in full, so "Mark Newman" finds "M. E. J. Newman" but "Mark" alone not every M.
       const hits = [], score = new Map();
       A.key.forEach((k, a) => {
-        if (ws.every((w) => k.includes(w))) { hits.push(a); score.set(a, 2); return; }
         const ts = k.split(/[\s.\-]+/).filter(Boolean);
+        // the whole name (4), every word a whole name word (3: "Xin Wang" before "Yuxin Wang"), inside words (2)
+        if (ts.join(" ") === ws.join(" ")) { hits.push(a); score.set(a, 4); return; }
+        if (ws.every((w) => ts.includes(w))) { hits.push(a); score.set(a, 3); return; }
+        if (ws.every((w) => k.includes(w))) { hits.push(a); score.set(a, 2); return; }
         let full = 0;
         const ok = ws.every((w) => {
           if (ts.some((t) => t.length > 1 && t.startsWith(w))) { full++; return true; }

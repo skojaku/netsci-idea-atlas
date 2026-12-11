@@ -42,7 +42,8 @@ def main(a):
     base = f"https://huggingface.co/datasets/{a.data}/resolve/{sha}/"
     files = {f.rfilename: f.size for f in api.dataset_info(a.data, files_metadata=True).siblings}
     cat = json.loads((ROOT / "data/hf_data/catalog.json").read_text())
-    packages = [dict(field=c["field"], url=base + c["file"], papers=c["papers"], bytes=files[c["file"]]) for c in cat]
+    packages = [dict(field=c["field"], url=base + c["file"], papers=c["papers"], bytes=files[c["file"]],
+                     **{k: c[k] for k in ("yearMin",) if k in c}) for c in cat]   # optional per-atlas settings
     conf = dict(packages=packages, modelBase=base + "model/", data=a.data, dataCommit=sha)
     stamp = time.strftime("%Y%m%d%H%M%S")
     with tempfile.TemporaryDirectory() as d:
