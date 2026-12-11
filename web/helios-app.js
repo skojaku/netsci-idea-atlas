@@ -31,7 +31,7 @@ function closeVeil() {
 function openVeil(id, focus = "[data-close]") {
   const from = veilFrom || document.activeElement;
   closeVeil();
-  if (id === "guide") $("guide-never").checked = seen();
+  if (id === "guide") { $("guide-never").checked = seen(); showStep(0); }
   veilFrom = from; $(id).hidden = false; $("app").inert = true;
   $(id).querySelector(id === "guide" ? ".veil-go" : focus)?.focus();
 }
@@ -42,6 +42,43 @@ document.addEventListener("click", (e) => {
   if (v && (e.target.closest("[data-close]") || e.target === v && veilDown === v)) closeVeil();
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && closeVeil()) e.stopImmediatePropagation(); });
+// how to use: one step at a time, each with a screen recording (loaded when its step, or the one before, shows)
+const steps = [...document.querySelectorAll("#guide .step")];
+let stepK = 0;
+function showStep(k) {
+  stepK = Math.max(0, Math.min(steps.length - 1, k));
+  steps.forEach((el, i) => {
+    el.hidden = i !== stepK;
+    const img = el.querySelector("img[data-src]");
+    if (img && i <= stepK + 1) { img.src = img.dataset.src; img.removeAttribute("data-src"); }
+  });
+  $("guide-n").textContent = `${stepK + 1} / ${steps.length}`;
+  $("guide-back").disabled = stepK === 0;
+  $("guide-next").textContent = stepK === steps.length - 1 ? "Start" : "Next";
+}
+$("guide-next").onclick = () => (stepK === steps.length - 1 ? closeVeil() : showStep(stepK + 1));
+$("guide-back").onclick = () => showStep(stepK - 1);
+document.addEventListener("keydown", (e) => {
+  if ($("guide").hidden || e.target.closest?.("input, textarea, select")) return;
+  if (e.key === "ArrowRight") { e.preventDefault(); $("guide-next").click(); }
+  if (e.key === "ArrowLeft") { e.preventDefault(); showStep(stepK - 1); }
+});
+// the model downloads while the guide is read: it starts now (not after the atlas opens), and the
+// guide shows how far it is
+function guideModel() {
+  const st = window.AtlasModel?.state, el = $("guide-model");
+  if (!st) { el.hidden = true; return; }
+  const gb = (x) => (x / 1e9).toFixed(2);
+  el.hidden = false;
+  el.innerHTML = st.phase === "download" && st.total
+    ? `Downloading the language model while you read (only the first time): ${gb(st.got)} / ${gb(st.total)} GB<span class="gm-bar"><span style="width:${(100 * st.got / st.total).toFixed(1)}%"></span></span>`
+    : st.phase === "init" ? "Starting the language model on your GPU…"
+    : st.phase === "ready" ? "The language model is ready on your GPU."
+    : st.phase === "error" ? "The language model cannot run in this browser (it needs WebGPU, as in a recent Chrome). The map, search and conditions still work."
+    : "The language model (about 2 GB) downloads while you read.";
+}
+if (window.AtlasModel) { window.AtlasModel.on(guideModel); window.AtlasModel.start().catch(() => {}); }
+guideModel();
 $("guide-open").onclick = () => openVeil("guide");
 $("how-open").onclick = () => openVeil("how");
 if (!seen()) openVeil("guide");

@@ -452,3 +452,18 @@ body .helios-quick-controls[data-theme="light"] { --helios-quick-accent: var(--t
 #sax-data-out summary { cursor: pointer; color: var(--ui); }
 #sax-data-out .sax-d { padding: 4px 0 2px 12px; }
 #sax-data-out .note { margin-top: 8px; color: var(--ui); font-style: italic; }
+
+/* how to use: one step at a time; a screen recording above, two or three sentences below */
+.veil .sheet.guide-sheet { width: 760px; }
+.guide-n { margin-right: 14px; font-size: 13px; color: var(--ui); }
+.step-media { border-radius: 8px; overflow: hidden; border: 1px solid var(--tan-pale); background: #fdfbf7; aspect-ratio: 760 / 629; max-height: 52vh; display: flex; align-items: center; justify-content: center; }
+.step-media img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.step-media.fig-wrap .fig { width: 60%; height: auto; }
+.step p { margin: 12px 0 0; min-height: 4.8em; }
+.guide-model { margin-top: 10px; font-size: 12.5px; color: var(--ui); }
+.guide-model[hidden] { display: none; }
+.gm-bar { display: block; height: 3px; margin-top: 4px; background: var(--tan-pale); border-radius: 2px; overflow: hidden; }
+.gm-bar > span { display: block; height: 100%; background: var(--tan); }
+.guide-nav { display: flex; gap: 8px; }
+#guide-back { border: 1px solid var(--tan-pale); background: transparent; color: var(--ui-dark); border-radius: 6px; padding: 5px 14px; cursor: pointer; }
+#guide-back:disabled { opacity: .4; cursor: default; }
