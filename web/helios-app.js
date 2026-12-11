@@ -402,16 +402,25 @@ const sets = { A: { kind: "words", q: "", ids: null }, B: { kind: "words", q: ""
 let lastBox = null;     // all papers in the last box (for "Box")
 for (const el of document.querySelectorAll("#cmp .set")) {
   const s = el.dataset.s, kind = el.querySelector(".kind"), q = el.querySelector(".q");
+  // Years: two year boxes (either may stay empty: "up to" / "from") instead of typing "1990-2005"
+  const yrs = el.querySelector(".yrs"), y0 = el.querySelector(".y0"), y1 = el.querySelector(".y1");
+  for (const y of [y0, y1]) { y.min = yLo; y.max = yMax; }
+  y0.placeholder = yLo; y1.placeholder = yNow;
+  const fromYears = () => { sets[s].q = y0.value || y1.value ? `${y0.value}-${y1.value}` : ""; sets[s].label = null; };
   // no "Box" to pick by hand (a box set by the chat still shows, as a hidden option)
   kind.innerHTML = Object.entries(KINDS).map(([k, v]) => `<option value="${k}"${k === "selection" ? " hidden" : ""}>${v}</option>`).join("");
   const sync = () => {
     kind.value = sets[s].kind; q.value = sets[s].q; q.disabled = sets[s].kind === "selection" || sets[s].kind === "all";
+    const isY = sets[s].kind === "years";
+    q.hidden = isY; yrs.hidden = !isY;
+    if (isY) { const m = (yearsFromText(sets[s].q || "") || "-").split("-"); y0.value = m[0]; y1.value = m[1]; }
     q.placeholder = s === "B" && sets[s].kind === "words" ? "another topic, or empty = all papers" : PH[sets[s].kind];
   };
   sets[s].sync = sync; sync();
   kind.onchange = () => { sets[s].kind = kind.value; if (kind.value === "selection" || kind.value === "all") sets[s].q = ""; sync(); };
   q.oninput = () => { sets[s].q = q.value; sets[s].label = null; };
   q.onkeydown = (e) => { if (e.key === "Enter") { sets[s].q = q.value; compare(); } };
+  for (const y of [y0, y1]) { y.oninput = fromYears; y.onkeydown = (e) => { if (e.key === "Enter") { fromYears(); compare(); } }; }
 }
 
 // What a set can be, as text: the agent writes these and the panel accepts them too.

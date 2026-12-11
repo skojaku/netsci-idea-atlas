@@ -250,7 +250,11 @@ details summary { cursor: pointer; color: var(--muted); font-size: 11px; }
 /* the compare window's fields and buttons, in the same browns */
 .veil .set .q, .veil .set .kind { border: 1px solid var(--tan-pale); border-radius: 6px; background: transparent; padding: 7px 9px; color: var(--ui-dark); outline: none; }
 .veil .set .q:focus { border-color: var(--tan); }
-.veil .set .kind { max-width: 96px; font-size: 12px; }
+.veil .set .kind { max-width: 110px; font-size: 12px; }
+.set .yrs { flex: 1; display: flex; gap: 6px; align-items: center; color: var(--muted); }
+.set .yrs[hidden] { display: none; }
+.veil .set .yrs input { width: 6em; border: 1px solid var(--tan-pale); border-radius: 6px; background: transparent; padding: 7px 9px; color: var(--ui-dark); outline: none; font: inherit; }
+.veil .set .yrs input:focus { border-color: var(--tan); }
 #manual .sheet { width: 540px; }
 #cmp { width: auto; font: inherit; }
 #cmp .caption { font-size: 12.5px; }
