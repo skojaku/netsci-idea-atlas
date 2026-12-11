@@ -119,7 +119,10 @@ net.withBufferAccess(() => {
   const rk = net.getNodeAttributeBuffer("rank").view;
   for (let r = 0; r < N; r++) rk[ord[r]] = r;
 });
-yMin = Math.max(yMin, 1999);   // the slider and the year colours start here (older papers: the first colour)
+// the slider and the year colours start here (older papers: the first colour); per atlas: the
+// package's entry in config.js (catalog.json) may set yearMin, else 1999 (network science)
+const pkgConf = ((window.ATLAS_CONFIG || {}).packages || []).find((c) => c.field === P.man.field) || {};
+yMin = Math.max(yMin, pkgConf.yearMin ?? 1999);
 
 const helios = new Helios(net, {
   // plain alpha blending: Helios' default "weighted" mode (where the GPU supports it) draws the nodes
